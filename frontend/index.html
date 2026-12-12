@@ -1,0 +1,393 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Бот Фармилка</title>
+
+    
+<style>
+    * {
+        box-sizing: border-box;
+    }
+
+    body {
+        background:
+            radial-gradient(ellipse at top, #8bd36b 0%, transparent 55%),
+            linear-gradient(180deg, #5cae58, #245c38);
+        background-attachment: fixed;
+        color: #fff8df;
+        font-family: Arial, sans-serif;
+        text-align: center;
+        padding: 30px 15px;
+        min-height: 100vh;
+    }
+
+    .card {
+        background: linear-gradient(145deg, #91613a, #654126);
+        max-width: 430px;
+        margin: auto;
+        padding: 25px;
+        border: 5px solid #bd8952;
+        border-radius: 22px;
+        box-shadow: 0 12px 0 #382819, 0 18px 30px #102d1d99;
+    }
+
+    h1 {
+        color: #ffe69a;
+        text-shadow: 2px 3px #57351e;
+        font-size: 30px;
+    }
+
+    h2 {
+        color: #ffe5a0;
+    }
+
+    .stat {
+        background: linear-gradient(145deg, #557c3d, #365b2d);
+        padding: 15px;
+        margin: 12px 0;
+        border: 2px solid #8eae5b;
+        border-radius: 13px;
+        font-size: 19px;
+        box-shadow: 0 4px 0 #263e20;
+    }
+
+    button {
+        background: linear-gradient(180deg, #8ed34f, #4b9b32);
+        color: white;
+        border: 2px solid #b5e77b;
+        padding: 14px 24px;
+        margin: 8px;
+        border-radius: 13px;
+        font-size: 17px;
+        font-weight: bold;
+        cursor: pointer;
+        text-shadow: 1px 2px #315322;
+        box-shadow: 0 5px 0 #326526;
+        transition: 0.15s;
+    }
+
+    button:hover {
+        background: linear-gradient(180deg, #a5e968, #65b83e);
+        transform: translateY(-2px);
+    }
+
+    button:active {
+        transform: translateY(3px);
+        box-shadow: 0 2px 0 #326526;
+    }
+
+    button:disabled {
+        background: #777;
+        border-color: #999;
+        box-shadow: 0 4px 0 #444;
+        cursor: not-allowed;
+        transform: none;
+    }
+
+    #energyTimer, #farmTimer {
+        color: #ffe69a;
+    }
+</style>
+
+</head>
+
+<body>
+
+    <div class="card">
+        <h1>🌾 Бот Фармилка</h1>
+        <div id="playerStats">
+    <h2 id="username">Игрок: TestPlayer</h2>
+
+        <div class="stat">🪙 Монеты: 10400</div>
+        <div class="stat">❤️ Здоровье: 100</div>
+        <div class="stat">
+    <div id="energy">⚡ Энергия: 0 / 100</div>
+    <div id="energyTimer" style="font-size: 14px; margin-top: 10px;">
+        Следующая энергия через 01:00
+    </div>
+</div>
+        <div class="stat">⭐ Уровень: 1</div>
+        <div class="stat">📈 Опыт: 10 / 100</div>
+
+       
+</div>
+<button id="jobsButton" onclick="openJobs()">💼 Работы</button>
+
+<div id="jobs" style="display: none; margin-top: 20px;">
+    <h2>💼 Работы</h2>
+   <button id="farmButton" onclick="openFarm()">🌾 Ферма</button>
+   <br><br>
+
+<button id="mineButton" onclick="openMine()" disabled>
+    🔒 Шахта (с 2 уровня)
+</button>
+
+<div id="farmTimer" style="font-size: 14px; margin: 5px 0 15px;">
+    Ферма готова!
+</div>
+
+<button onclick="closeJobs()">🚪 Назад</button>
+</div>
+
+<div id="farm" style="display: none; margin-top: 20px;">
+    <h2>🌾 Ферма</h2>
+    <p>Собери весь урожай!</p>
+
+    <div id="farmField"></div>
+
+    <p id="farmResult">Собрано: 0 / 16</p>
+
+    <button onclick="closeFarm()">🚪 Выйти</button>
+</div>
+<div id="mine" style="display: none; margin-top: 20px;">
+    <h2>⛏️ Шахта</h2>
+    <p>Добывай руду!</p>
+
+    <button onclick="mineOre()">⛏️ Добыть руду</button>
+
+    <p id="mineResult">Добыто руды: 0</p>
+
+    <button onclick="closeMine()">🚪 Выйти</button>
+</div>
+
+    <script>
+        async function loadPlayer() {
+            try {
+                const response = await fetch(
+                    "http://127.0.0.1:8000/player/TestPlayer"
+                );
+
+                const player = await response.json();
+
+                document.getElementById("username").textContent =
+                    "Игрок: " + player.username;
+                    const mineButton = document.getElementById("mineButton");
+
+if (player.level >= 2) {
+    mineButton.disabled = false;
+    mineButton.textContent = "⛏️ Шахта";
+} else {
+    mineButton.disabled = true;
+    mineButton.textContent = "🔒 Шахта (с 2 уровня)";
+}
+
+                document.querySelectorAll(".stat")[0].textContent =
+                    "🪙 Монеты: " + player.balance;
+
+                document.querySelectorAll(".stat")[1].textContent =
+                    "❤️ Здоровье: " + player.health;
+
+                document.getElementById("energy").textContent =
+    "⚡ Энергия: " + player.energy + " / 100";
+
+if (player.energy >= 100) {
+    document.getElementById("energyTimer").textContent =
+        "Энергия полностью восстановлена!";
+} else {
+    const lastUpdate = new Date(player.last_energy_update);
+    const secondsPassed = Math.floor((Date.now() - lastUpdate.getTime()) / 1000);
+    const secondsLeft = 60 - (secondsPassed % 60);
+
+    document.getElementById("energyTimer").textContent =
+        "Следующая энергия через 00:" + String(secondsLeft).padStart(2, "0");
+}
+
+              document.querySelectorAll(".stat")[3].textContent =
+    "⭐ Уровень: " + player.level;
+
+document.querySelectorAll(".stat")[4].textContent =
+    "📈 Опыт: " + player.experience + " / 100";
+
+            } catch (error) {
+                alert("Не удалось подключиться к серверу!");
+            }
+        }
+
+        async function work() {
+            try {
+                const response = await fetch(
+                    "http://127.0.0.1:8000/player/TestPlayer/work",
+                    {
+                        method: "POST"
+                    }
+                );
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    alert(result.detail);
+                    return;
+                }
+
+                await loadPlayer();
+
+            } catch (error) {
+                alert("Не удалось выполнить работу!");
+            }
+        }
+
+        loadPlayer();
+        
+function openJobs() {
+    document.getElementById("playerStats").style.display = "none";
+    document.getElementById("jobsButton").style.display = "none";
+    document.getElementById("jobs").style.display = "block";
+}
+
+function closeJobs() {
+    document.getElementById("jobs").style.display = "none";
+    document.getElementById("playerStats").style.display = "block";
+    document.getElementById("jobsButton").style.display = "block";
+}
+
+
+        
+function openFarm() {
+    if (localStorage.getItem("farmCooldown") > Date.now()) {
+        updateFarmTimer();
+        return;
+    }
+
+    document.getElementById("jobs").style.display = "none";
+    document.getElementById("farm").style.display = "block";
+    startFarm();
+}
+function openMine() {
+    document.getElementById("jobs").style.display = "none";
+    document.getElementById("mine").style.display = "block";
+}
+
+function closeMine() {
+    document.getElementById("mine").style.display = "none";
+    document.getElementById("jobs").style.display = "block";
+}
+function closeFarm() {
+    document.getElementById("farm").style.display = "none";
+    document.getElementById("jobs").style.display = "block";
+}
+let minedOre = 0;
+
+async function mineOre() {
+    try {
+        const response = await fetch(
+            "http://127.0.0.1:8000/player/TestPlayer/mine",
+            { method: "POST" }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            alert(data.detail);
+            return;
+        }
+
+        minedOre = data.mined_ore;
+
+        document.getElementById("mineResult").textContent =
+            "Добыто руды: " + minedOre + " / 10";
+
+        if (data.reward > 0) {
+            document.getElementById("mineResult").textContent =
+                "🎉 Получено 200 монет и 15 опыта!";
+
+            await loadPlayer();
+        }
+    } catch (error) {
+        alert("Не удалось связаться с сервером!");
+    }
+}
+function updateFarmTimer() {
+    const button = document.getElementById("farmButton");
+    const timer = document.getElementById("farmTimer");
+
+    const cooldown = Number(localStorage.getItem("farmCooldown") || 0);
+    const remaining = Math.max(0, Math.ceil((cooldown - Date.now()) / 1000));
+
+    if (remaining <= 0) {
+        button.disabled = false;
+        timer.textContent = "Ферма готова!";
+        localStorage.removeItem("farmCooldown");
+        return;
+    }
+
+    button.disabled = true;
+
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+
+    timer.textContent =
+        "⏳ Отдых фермы: " +
+        minutes + ":" + String(seconds).padStart(2, "0");
+}
+
+setInterval(updateFarmTimer, 1000);
+updateFarmTimer();
+
+function startFarm() {
+    const field = document.getElementById("farmField");
+    field.innerHTML = "";
+
+    let harvested = 0;
+    let rewardClaimed = false;
+    const total = 16;
+
+    document.getElementById("farmResult").textContent = "Собрано: 0 / 16";
+
+    for (let i = 0; i < total; i++) {
+        const plant = document.createElement("button");
+        plant.textContent = "🌾";
+
+        plant.onclick = async function () {
+            if (plant.disabled || rewardClaimed) return;
+
+            plant.disabled = true;
+            plant.textContent = "🟫";
+            harvested++;
+
+            document.getElementById("farmResult").textContent =
+                "Собрано: " + harvested + " / 16";
+
+            if (harvested === total) {
+                rewardClaimed = true;
+
+                document.getElementById("farmResult").textContent =
+                    "⏳ Начисляем награду...";
+
+                try {
+                    const response = await fetch(
+                        "http://127.0.0.1:8000/player/TestPlayer/farm",
+                        { method: "POST" }
+                    );
+
+                    const data = await response.json();
+
+                    if (!response.ok) {
+                        throw new Error(data.detail || "Ошибка награды");
+                    }
+
+                    await loadPlayer();
+
+
+localStorage.setItem("farmCooldown", Date.now() + 5 * 60 * 1000);
+updateFarmTimer();
+
+document.getElementById("farmResult").textContent =
+    "🎉 Урожай собран! +160 монет и +20 опыта!";
+                } catch (error) {
+                    document.getElementById("farmResult").textContent =
+                        "❌ " + error.message;
+                }
+            }
+        };
+
+        field.appendChild(plant);
+    }
+}
+
+    </script>
+
+</body>
+</html>
