@@ -4,7 +4,7 @@ import os
 
 from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart
-from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 
 from database import get_connection
 
@@ -37,13 +37,18 @@ async def start(message: Message):
 
     connection.close()
 
-    keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="🎮 Открыть игру")],
-            [KeyboardButton(text="🛠 Поддержка (скоро будет)")]
-        ],
-        resize_keyboard=True
-    )
+    keyboard = InlineKeyboardMarkup(
+    inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="🎮 Открыть игру",
+                web_app=WebAppInfo(
+                    url="https://bot-farmila-production.up.railway.app"
+                )
+            )
+        ]
+    ]
+)
 
     await message.answer(
         "🌾 Добро пожаловать в Бот Фармилка!\n\n"

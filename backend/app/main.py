@@ -1,10 +1,84 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from datetime import datetime, timezone
 from database import init_db, get_connection
 from pathlib import Path
 from fastapi.responses import FileResponse
 
+import os
+import hmac
+import hashlib
+import json
+import time
+from urllib.parse import parse_qsl
+
 app = FastAPI(title="Бот Фармилка")
+def verify_telegram_init_data(init_data: str) -> str:
+    bot_token = os.getenv("BOT_TOKEN")
+
+    if not bot_token:
+        raise HTTPException(
+            status_code=500,
+            detail="BOT_TOKEN не настроен на сервере"
+        )
+
+    data = dict(parse_qsl(init_data, keep_blank_values=True))
+
+    received_hash = data.pop("hash", None)
+
+    if not received_hash:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет подписи Telegram"
+        )
+
+    data_check_string = "\n".join(
+        f"{key}={value}"
+        for key, value in sorted(data.items())
+    )
+
+    secret_key = hmac.new(
+        key=b"WebAppData",
+        msg=bot_token.encode(),
+        digestmod=hashlib.sha256
+    ).digest()
+
+    calculated_hash = hmac.new(
+        key=secret_key,
+        msg=data_check_string.encode(),
+        digestmod=hashlib.sha256
+    ).hexdigest()
+
+    if not hmac.compare_digest(calculated_hash, received_hash):
+        raise HTTPException(
+            status_code=403,
+            detail="Неверная подпись Telegram"
+        )
+
+    auth_date = data.get("auth_date")
+
+    if not auth_date:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет даты авторизации"
+        )
+
+    if time.time() - int(auth_date) > 86400:
+        raise HTTPException(
+            status_code=403,
+            detail="Данные Telegram устарели"
+        )
+
+    user_data = data.get("user")
+
+    if not user_data:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет данных пользователя"
+        )
+
+    user = json.loads(user_data)
+
+    return str(user["id"])
 def restore_energy(player, connection):
     now = datetime.now(timezone.utc)
 
@@ -66,7 +140,17 @@ async def health():
 
 
 @app.post("/player/{username}")
-async def create_player(username: str):
+async def create_player(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    telegram_id = verify_telegram_init_data(x_telegram_init_data)
+
+    if username != telegram_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нельзя создавать аккаунт от имени другого игрока"
+        )
     connection = get_connection()
 
     try:
@@ -94,7 +178,17 @@ async def create_player(username: str):
 
 
 @app.get("/player/{username}")
-async def get_player(username: str):
+async def get_player(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    telegram_id = verify_telegram_init_data(x_telegram_init_data)
+
+    if username != telegram_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нельзя открыть чужой аккаунт"
+        )
     connection = get_connection()
 
     try:
@@ -128,7 +222,17 @@ async def get_player(username: str):
     finally:
         connection.close()
 @app.post("/player/{username}/work")
-async def work(username: str):
+async def work(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    telegram_id = verify_telegram_init_data(x_telegram_init_data)
+
+    if username != telegram_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нельзя выполнять действия от имени другого игрока"
+        )
     connection = get_connection()
 
     try:
@@ -181,7 +285,17 @@ async def work(username: str):
     finally:
         connection.close()
 @app.post("/player/{username}/farm")
-async def finish_farm(username: str):
+async def finish_farm(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    telegram_id = verify_telegram_init_data(x_telegram_init_data)
+
+    if username != telegram_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нельзя выполнять действия от имени другого игрока"
+        )
     connection = get_connection()
 
     try:
@@ -267,7 +381,17 @@ async def finish_farm(username: str):
     finally:
         connection.close()
 @app.post("/player/{username}/rest")
-async def rest(username: str):
+async def rest(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    telegram_id = verify_telegram_init_data(x_telegram_init_data)
+
+    if username != telegram_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нельзя изменять энергию чужого игрока"
+        )
     connection = get_connection()
 
     try:
@@ -305,7 +429,17 @@ async def rest(username: str):
 
 
 @app.post("/player/{username}/mine")
-async def finish_mine(username: str):
+async def finish_mine(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    telegram_id = verify_telegram_init_data(x_telegram_init_data)
+
+    if username != telegram_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нельзя выполнять действия от имени другого игрока"
+        )
     connection = get_connection()
 
     try:

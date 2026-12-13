@@ -171,11 +171,19 @@ if (!telegramUser) {
 }
 
 const playerId = String(telegramUser.id);
+const telegramInitData = tg.initData;
+
+const authHeaders = {
+    "X-Telegram-Init-Data": telegramInitData
+};
         async function loadPlayer() {
             try {
-                const response = await fetch(
-                    `https://bot-farmila-production.up.railway.app/player/${playerId}`
-                );
+               const response = await fetch(
+    `https://bot-farmila-production.up.railway.app/player/${playerId}`,
+    {
+        headers: authHeaders
+    }
+);
 
                 const player = await response.json();
 
@@ -227,9 +235,10 @@ document.querySelectorAll(".stat")[4].textContent =
             try {
                 const response = await fetch(
                   `https://bot-farmila-production.up.railway.app/player/${playerId}/work`,
-                    {
-                        method: "POST"
-                    }
+                   {
+    method: "POST",
+    headers: authHeaders
+}
                 );
 
                 const result = await response.json();
@@ -290,9 +299,12 @@ let minedOre = 0;
 async function mineOre() {
     try {
         const response = await fetch(
-            `https://bot-farmila-production.up.railway.app/player/${playerId}/mine`,
-            { method: "POST" }
-        );
+    `https://bot-farmila-production.up.railway.app/player/${playerId}/mine`,
+    {
+        method: "POST",
+        headers: authHeaders
+    }
+);
 
         const data = await response.json();
 
@@ -375,9 +387,12 @@ function startFarm() {
 
                 try {
                     const response = await fetch(
-                       `https://bot-farmila-production.up.railway.app/player/${playerId}/farm`,
-                        { method: "POST" }
-                    );
+    `https://bot-farmila-production.up.railway.app/player/${playerId}/farm`,
+    {
+        method: "POST",
+        headers: authHeaders
+    }
+);
 
                     const data = await response.json();
 
