@@ -1,22 +1,58 @@
 
-import sqlite3 
-from datetime import datetime
+import os
+import sqlite3
 
-DB_NAME = "game.db"
+import psycopg
+from psycopg.rows import dict_row
+
+
+class DatabaseConnection:
+    def __init__(self, connection, is_postgres):
+        self.connection = connection
+        self.is_postgres = is_postgres
+
+    def execute(self, query, params=()):
+        if self.is_postgres:
+            query = query.replace("?", "%s")
+        return self.connection.execute(query, params)
+
+    def commit(self):
+        self.connection.commit()
+
+    def close(self):
+        self.connection.close()
 
 
 def get_connection():
-    connection = sqlite3.connect(DB_NAME)
+    database_url = os.getenv("DATABASE_URL")
+
+    if database_url:
+        database_url = database_url.replace(
+            "postgres://", "postgresql://", 1
+        )
+        connection = psycopg.connect(
+            database_url,
+            row_factory=dict_row
+        )
+        return DatabaseConnection(connection, True)
+
+    connection = sqlite3.connect("game.db")
     connection.row_factory = sqlite3.Row
-    return connection
+    return DatabaseConnection(connection, False)
 
 
 def init_db():
     connection = get_connection()
+    is_postgres = connection.is_postgres
 
-    connection.execute("""
+    if is_postgres:
+        id_column = "BIGSERIAL PRIMARY KEY"
+    else:
+        id_column = "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+    connection.execute(f"""
         CREATE TABLE IF NOT EXISTS players (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_column},
             username TEXT UNIQUE NOT NULL,
             balance INTEGER DEFAULT 10000,
             health INTEGER DEFAULT 100,
@@ -26,14 +62,33 @@ def init_db():
             experience INTEGER DEFAULT 0
         )
     """)
-    columns = [
-        row["name"]
-        for row in connection.execute("PRAGMA table_info(players)").fetchall()
-    ]
-
-    if "last_energy_update" not in columns:
+    if is_postgres:
         connection.execute(
-            "ALTER TABLE players ADD COLUMN last_energy_update TEXT"
+            "ALTER TABLE players ADD COLUMN IF NOT EXISTS last_energy_update TEXT"
         )
+    else:
+        columns = [
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(players)").fetchall()
+        ]
+
+        if "last_energy_update" not in columns:
+            connection.execute(
+                "ALTER TABLE players ADD COLUMN last_energy_update TEXT"
+            )
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS farm_completions (
+            username TEXT PRIMARY KEY,
+            completed_at TEXT NOT NULL
+        )
+    """)
+
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS mine_progress (
+            username TEXT PRIMARY KEY,
+            mined_ore INTEGER DEFAULT 0
+        )
+    """)
+
     connection.commit()
     connection.close()

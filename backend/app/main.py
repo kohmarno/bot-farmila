@@ -362,9 +362,10 @@ async def finish_farm(
 
         connection.execute(
             """
-            INSERT OR REPLACE INTO farm_completions
-            (username, completed_at)
+            INSERT INTO farm_completions (username, completed_at)
             VALUES (?, ?)
+            ON CONFLICT (username)
+            DO UPDATE SET completed_at = EXCLUDED.completed_at
             """,
             (username, now.isoformat())
         )
@@ -511,15 +512,15 @@ async def finish_mine(
                 (new_experience, new_level, username)
             )
 
-        connection.execute(
-            """
-            INSERT OR REPLACE INTO mine_progress
-            (username, mined_ore)
-            VALUES (?, ?)
-            """,
-            (username, mined_ore)
-        )
-
+            connection.execute(
+                """
+                INSERT INTO mine_progress (username, mined_ore)
+                VALUES (?, ?)
+                ON CONFLICT (username)
+                DO UPDATE SET mined_ore = EXCLUDED.mined_ore
+                """,
+                (username, mined_ore)
+            )
         connection.commit()
 
         updated_player = connection.execute(
