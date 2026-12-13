@@ -104,10 +104,16 @@ async def get_player(username: str):
         ).fetchone()
 
         if player is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Игрок не найден"
+            connection.execute(
+                "INSERT INTO players (username) VALUES (?)",
+                (username,)
             )
+            connection.commit()
+
+            player = connection.execute(
+                "SELECT * FROM players WHERE username = ?",
+                (username,)
+            ).fetchone()
 
         restore_energy(player, connection)
         connection.commit()
