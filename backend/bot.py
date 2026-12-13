@@ -4,7 +4,14 @@ import os
 
 from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+from aiogram.types import (
+    Message,
+    InlineKeyboardMarkup,
+    InlineKeyboardButton,
+    WebAppInfo,
+    ReplyKeyboardMarkup,
+    KeyboardButton
+)
 
 from database import get_connection
 
@@ -15,6 +22,21 @@ if not TOKEN:
 
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
+
+GAME_URL = "https://bot-farmila-production.up.railway.app"
+SUPPORT_URL = "https://t.me/bot0farmila_bot"
+
+
+def main_keyboard():
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [
+                KeyboardButton(text="🎮 Играть"),
+                KeyboardButton(text="🛠 Поддержка")
+            ]
+        ],
+        resize_keyboard=True
+    )
 
 
 @dp.message(CommandStart())
@@ -37,31 +59,50 @@ async def start(message: Message):
 
     connection.close()
 
-    keyboard = InlineKeyboardMarkup(
-    inline_keyboard=[
-        [
-            InlineKeyboardButton(
-                text="🎮 Открыть игру",
-                web_app=WebAppInfo(
-                    url="https://bot-farmila-production.up.railway.app"
-                )
-            )
-        ]
-    ]
-)
-
     await message.answer(
         "🌾 Добро пожаловать в Бот Фармилка!\n\n"
-        "Здесь тебя ждёт собственная ферма, "
-        "заработок монет, прокачка и новые возможности!\n\n"
-        "Нажми кнопку ниже, чтобы начать!",
+        "🎮 Нажми «Играть», чтобы открыть свою ферму.\n"
+        "🛠 Если нужна помощь — нажми «Поддержка».",
+        reply_markup=main_keyboard()
+    )
+
+
+@dp.message(lambda message: message.text == "🎮 Играть")
+async def play(message: Message):
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🎮 Открыть игру",
+                    web_app=WebAppInfo(url=GAME_URL)
+                )
+            ]
+        ]
+    )
+
+    await message.answer(
+        "🌾 Твоя ферма уже ждёт тебя!",
         reply_markup=keyboard
     )
 
 
-@dp.message(lambda message: message.text == "🛠 Поддержка (скоро будет)")
+@dp.message(lambda message: message.text == "🛠 Поддержка")
 async def support(message: Message):
-    await message.answer("🛠 Поддержка скоро появится! Следи за обновлениями ❤️")
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🛠 Перейти в поддержку",
+                    url=SUPPORT_URL
+                )
+            ]
+        ]
+    )
+
+    await message.answer(
+        "Если нужна помощь, наша команда поддержки здесь:",
+        reply_markup=keyboard
+    )
 
 
 async def main():
@@ -70,4 +111,3 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-
