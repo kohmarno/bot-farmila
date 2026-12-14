@@ -147,5 +147,35 @@ def init_db():
         )
     """)
 
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS player_vehicles (
+            username TEXT NOT NULL,
+            vehicle_id TEXT NOT NULL,
+            purchased_at TEXT NOT NULL,
+            selected INTEGER DEFAULT 0,
+            PRIMARY KEY (username, vehicle_id)
+        )
+    """)
+
+    if connection.is_postgres:
+        connection.execute("""
+            ALTER TABLE player_vehicles
+            ADD COLUMN IF NOT EXISTS selected INTEGER DEFAULT 0
+        """)
+    else:
+        vehicle_columns = [
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(player_vehicles)"
+            ).fetchall()
+        ]
+
+        if "selected" not in vehicle_columns:
+            connection.execute("""
+                ALTER TABLE player_vehicles
+                ADD COLUMN selected INTEGER DEFAULT 0
+            """)
+
+
     connection.commit()
     connection.close()

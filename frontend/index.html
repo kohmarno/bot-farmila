@@ -319,6 +319,13 @@
 >
     🪵 Лавка улучшений
 </button>
+        <button
+            id="vehicleShopButton"
+            onclick="openVehicleShop()"
+            style="display: none;"
+        >
+            🚗 Автосалон
+        </button>
 
         <button class="districtButton" onclick="travelTo('Северный район')">
             🟢 Северный район
@@ -344,6 +351,12 @@
         </button>
 
         <button onclick="closeCity()">🚪 Назад</button>
+        <div id="vehicleShop" style="display:none; margin-top:20px;">
+    <h2>🚗 Автосалон</h2>
+    <p>Выбирай автомобиль. Купленные машины останутся у тебя навсегда!</p>
+    <div id="vehicleList"></div>
+    <button onclick="closeVehicleShop()">⬅️ Назад в город</button>
+</div>
     </div>
 
     <!-- МАГАЗИН УЛУЧШЕНИЙ -->
@@ -609,12 +622,150 @@ async function loadPlayer() {
             "🪙 Твои монеты: " + player.balance;
 
         renderTravel(player);
+        const vehicleShopButton = document.getElementById("vehicleShopButton");
+
+if (vehicleShopButton) {
+    vehicleShopButton.style.display =
+        player.current_district === "Восточный район" &&
+        !player.travel_destination
+            ? "block"
+            : "none";
+}
 
     } catch (error) {
         console.error(error);
         alert("Не удалось подключиться к серверу!");
     }
 }
+
+async function openVehicleShop() {
+    if (!currentPlayer ||
+        currentPlayer.current_district !== "Восточный район" ||
+        currentPlayer.travel_destination) {
+        alert("Автосалон доступен только в Восточном районе!");
+        return;
+    }
+
+    document.getElementById("city").style.display = "none";
+    document.getElementById("vehicleShop").style.display = "block";
+
+    await loadVehicles();
+}
+
+function closeVehicleShop() {
+    document.getElementById("vehicleShop").style.display = "none";
+    document.getElementById("city").style.display = "block";
+    loadPlayer();
+}
+
+async function loadVehicles() {
+    const list = document.getElementById("vehicleList");
+    list.innerHTML = "🚗 Загружаем автомобили...";
+
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/vehicles`,
+            { headers: authHeaders }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Ошибка загрузки");
+        }
+
+        list.innerHTML = "";
+
+        data.vehicles.forEach(vehicle => {
+            const item = document.createElement("div");
+            item.className = "stat";
+            item.style.margin = "12px 0";
+            item.style.padding = "12px";
+
+            const title = document.createElement("h3");
+            title.textContent = vehicle.name;
+
+            const price = document.createElement("p");
+            price.textContent =
+                "💰 Цена: " + vehicle.price.toLocaleString("ru-RU") + " монет";
+
+            const time = document.createElement("p");
+            time.textContent =
+                "⏱️ Поездка: " + vehicle.travel_seconds + " секунд";
+
+            const button = document.createElement("button");
+
+            if (vehicle.selected) {
+                button.textContent = "✅ Выбрана";
+                button.disabled = true;
+            } else if (vehicle.owned) {
+                button.textContent = "🚗 Выбрать";
+                button.onclick = () => selectVehicle(vehicle.id);
+            } else {
+                button.textContent = "💰 Купить";
+                button.onclick = () => buyVehicle(vehicle.id);
+            }
+
+            item.append(title, price, time, button);
+            list.appendChild(item);
+        });
+
+    } catch (error) {
+        list.textContent = "❌ " + error.message;
+    }
+}
+
+async function buyVehicle(vehicleId) {
+    if (!confirm("Купить этот автомобиль?")) return;
+
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/vehicles/${vehicleId}/buy`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Не удалось купить машину");
+        }
+
+        alert(data.message);
+        await loadPlayer();
+        await loadVehicles();
+
+    } catch (error) {
+        alert("❌ " + error.message);
+    }
+}
+
+async function selectVehicle(vehicleId) {
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/vehicles/${vehicleId}/select`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Не удалось выбрать машину");
+        }
+
+        alert(data.message);
+        await loadVehicles();
+
+    } catch (error) {
+        alert("❌ " + error.message);
+    }
+}
+
 
 // ГОРОД
 

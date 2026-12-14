@@ -24,6 +24,35 @@ DISTRICTS = [
 
 TRAVEL_SECONDS = 40
 
+# Личный транспорт
+VEHICLES = {
+    "priora": {
+        "name": "🚗 LADA Priora",
+        "price": 50000,
+        "travel_seconds": 35
+    },
+    "octavia": {
+        "name": "🚙 Škoda Octavia A7",
+        "price": 150000,
+        "travel_seconds": 30
+    },
+    "gtr": {
+        "name": "🏎️ Nissan GT-R R35",
+        "price": 400000,
+        "travel_seconds": 25
+    },
+    "lamborghini": {
+        "name": "🏁 Lamborghini Huracán",
+        "price": 1000000,
+        "travel_seconds": 20
+    },
+    "bugatti": {
+        "name": "💎 Bugatti Chiron",
+        "price": 5000000,
+        "travel_seconds": 15
+    }
+}
+
 # Настройки магазина
 UPGRADES = {
     "max_health": {
@@ -461,6 +490,139 @@ async def get_player(
         connection.close()
 
 
+@app.get("/player/{username}/vehicles")
+async def get_vehicles(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+    connection = get_connection()
+
+    try:
+        owned = connection.execute(
+            "SELECT vehicle_id, selected FROM player_vehicles WHERE username = ?",
+            (username,)
+        ).fetchall()
+
+        owned_ids = {row["vehicle_id"] for row in owned}
+
+        return {
+            "vehicles": [
+                {
+                    "id": vehicle_id,
+                    **vehicle,
+                    "owned": vehicle_id in owned_ids,
+                    "selected": any(
+                        row["vehicle_id"] == vehicle_id and row["selected"]
+                        for row in owned
+                    )
+                }
+                for vehicle_id, vehicle in VEHICLES.items()
+            ]
+        }
+    finally:
+        connection.close()
+
+
+@app.post("/player/{username}/vehicles/{vehicle_id}/buy")
+async def buy_vehicle(
+    username: str,
+    vehicle_id: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    if vehicle_id not in VEHICLES:
+        raise HTTPException(status_code=404, detail="Такой машины нет")
+
+    connection = get_connection()
+
+    try:
+        player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if player is None:
+            raise HTTPException(status_code=404, detail="Игрок не найден")
+
+        if player["current_district"] != "Восточный район":
+            raise HTTPException(status_code=403, detail="Автосалон находится в Восточном районе")
+
+        existing = connection.execute(
+            "SELECT vehicle_id FROM player_vehicles WHERE username = ? AND vehicle_id = ?",
+            (username, vehicle_id)
+        ).fetchone()
+
+        if existing:
+            raise HTTPException(status_code=400, detail="Эта машина уже куплена")
+
+        vehicle = VEHICLES[vehicle_id]
+
+        if player["balance"] < vehicle["price"]:
+            raise HTTPException(status_code=400, detail="Недостаточно монет")
+
+        connection.execute(
+            "UPDATE players SET balance = balance - ? WHERE username = ?",
+            (vehicle["price"], username)
+        )
+
+        connection.execute(
+            """
+            INSERT INTO player_vehicles (username, vehicle_id, purchased_at, selected)
+            VALUES (?, ?, ?, 1)
+            """,
+            (username, vehicle_id, datetime.now(timezone.utc).isoformat())
+        )
+
+        connection.commit()
+
+        return {"success": True, "message": f"Ты купил {vehicle['name']}!"}
+    finally:
+        connection.close()
+
+
+@app.post("/player/{username}/vehicles/{vehicle_id}/select")
+async def select_vehicle(
+    username: str,
+    vehicle_id: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    connection = get_connection()
+
+    try:
+        owned = connection.execute(
+            """
+            SELECT vehicle_id FROM player_vehicles
+            WHERE username = ? AND vehicle_id = ?
+            """,
+            (username, vehicle_id)
+        ).fetchone()
+
+        if not owned:
+            raise HTTPException(status_code=400, detail="У тебя нет этой машины")
+
+        connection.execute(
+            "UPDATE player_vehicles SET selected = 0 WHERE username = ?",
+            (username,)
+        )
+        connection.execute(
+            """
+            UPDATE player_vehicles SET selected = 1
+            WHERE username = ? AND vehicle_id = ?
+            """,
+            (username, vehicle_id)
+        )
+
+        connection.commit()
+
+        return {"success": True, "message": "Машина выбрана!"}
+    finally:
+        connection.close()
+
+
 @app.post("/player/{username}/travel")
 async def start_travel(
     username: str,
@@ -494,7 +656,7 @@ async def start_travel(
             )
             raise HTTPException(
                 status_code=400,
-                detail=f"Такси уже едет! Осталось секунд: {remaining}"
+                detail=f"Поездка уже началась! Осталось секунд: {remaining}"
             )
 
         if destination == player["current_district"]:
@@ -503,8 +665,25 @@ async def start_travel(
                 detail="Ты уже находишься в этом районе"
             )
 
+        # Определяем выбранную машину игрока
+        selected = connection.execute(
+            """
+            SELECT vehicle_id
+            FROM player_vehicles
+            WHERE username = ? AND selected = 1
+            """,
+            (username,)
+        ).fetchone()
+
+        travel_seconds = TRAVEL_SECONDS
+
+        if selected:
+            vehicle = VEHICLES.get(selected["vehicle_id"])
+            if vehicle:
+                travel_seconds = vehicle["travel_seconds"]
+
         arrival_time = datetime.now(timezone.utc) + timedelta(
-            seconds=TRAVEL_SECONDS
+            seconds=travel_seconds
         )
 
         connection.execute(
