@@ -287,6 +287,7 @@ def update_travel_status(player, connection):
     return player
 
 
+
 def check_player_access(username, init_data):
     telegram_id = verify_telegram_init_data(init_data)
 
@@ -295,6 +296,39 @@ def check_player_access(username, init_data):
             status_code=403,
             detail="Нельзя управлять чужим игроком"
         )
+
+    connection = get_connection()
+
+    try:
+        now = datetime.now(timezone.utc).isoformat()
+
+        ban = connection.execute(
+            """
+            SELECT reason, expires_at
+            FROM banned_players
+            WHERE username = ?
+              AND unbanned_at IS NULL
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (telegram_id,)
+        ).fetchone()
+
+        if ban:
+            expires_at = ban["expires_at"]
+
+            if expires_at is None or expires_at > now:
+                raise HTTPException(
+                    status_code=403,
+                    detail=(
+                        "Ваш аккаунт заблокирован. "
+                        f"Причина: {ban['reason']}"
+                    )
+                )
+
+    finally:
+        connection.close()
+
 def ensure_taxi_destination_column(connection):
     """Добавляет поле маршрута для старых и новых баз данных."""
     if connection.is_postgres:

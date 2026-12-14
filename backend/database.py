@@ -48,9 +48,11 @@ def init_db():
     if is_postgres:
         id_column = "BIGSERIAL PRIMARY KEY"
         log_id_column = "BIGSERIAL PRIMARY KEY"
+        ban_id_column = "BIGSERIAL PRIMARY KEY"
     else:
         id_column = "INTEGER PRIMARY KEY AUTOINCREMENT"
         log_id_column = "INTEGER PRIMARY KEY AUTOINCREMENT"
+        ban_id_column = "INTEGER PRIMARY KEY AUTOINCREMENT"
 
     connection.execute(f"""
         CREATE TABLE IF NOT EXISTS players (
@@ -139,6 +141,19 @@ def init_db():
         )
     """)
 
+    connection.execute(f"""
+        CREATE TABLE IF NOT EXISTS banned_players (
+            id {ban_id_column},
+            username TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            banned_by TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT,
+            unbanned_by TEXT,
+            unbanned_at TEXT
+        )
+    """)
+
     connection.execute("""
         CREATE TABLE IF NOT EXISTS taxi_jobs (
             username TEXT PRIMARY KEY,
@@ -157,7 +172,7 @@ def init_db():
         )
     """)
 
-    if connection.is_postgres:
+    if is_postgres:
         connection.execute("""
             ALTER TABLE player_vehicles
             ADD COLUMN IF NOT EXISTS selected INTEGER DEFAULT 0
@@ -175,7 +190,6 @@ def init_db():
                 ALTER TABLE player_vehicles
                 ADD COLUMN selected INTEGER DEFAULT 0
             """)
-
 
     connection.commit()
     connection.close()
