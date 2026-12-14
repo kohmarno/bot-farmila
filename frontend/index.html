@@ -766,6 +766,33 @@ async function selectVehicle(vehicleId) {
     }
 }
 
+async function buyVehicle(vehicleId) {
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/vehicles/${vehicleId}/buy`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Не удалось купить машину");
+        }
+
+        alert(data.message || "🚗 Машина куплена!");
+
+        await loadPlayer();
+        await loadVehicles();
+
+    } catch (error) {
+        alert("❌ " + error.message);
+    }
+}
+
+
 async function sellVehicle(vehicleId) {
     const vehicle = vehicleId;
 
