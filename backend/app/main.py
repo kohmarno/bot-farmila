@@ -499,12 +499,49 @@ async def get_vehicles(
     connection = get_connection()
 
     try:
+        # Находим самую позднюю из отмеченных выбранными машин
+        selected_rows = connection.execute(
+            """
+            SELECT vehicle_id
+            FROM player_vehicles
+            WHERE username = ? AND selected = 1
+            ORDER BY purchased_at DESC
+            """,
+            (username,)
+        ).fetchall()
+
+        # Снимаем отметку со всех машин
+        connection.execute(
+            "UPDATE player_vehicles SET selected = 0 WHERE username = ?",
+            (username,)
+        )
+
+        # Оставляем выбранной только одну
+        if selected_rows:
+            connection.execute(
+                """
+                UPDATE player_vehicles
+                SET selected = 1
+                WHERE username = ? AND vehicle_id = ?
+                """,
+                (username, selected_rows[0]["vehicle_id"])
+            )
+
+        connection.commit()
+
         owned = connection.execute(
-            "SELECT vehicle_id, selected FROM player_vehicles WHERE username = ?",
+            """
+            SELECT vehicle_id, selected
+            FROM player_vehicles
+            WHERE username = ?
+            """,
             (username,)
         ).fetchall()
 
         owned_ids = {row["vehicle_id"] for row in owned}
+        selected_ids = {
+            row["vehicle_id"] for row in owned if row["selected"]
+        }
 
         return {
             "vehicles": [
@@ -512,10 +549,7 @@ async def get_vehicles(
                     "id": vehicle_id,
                     **vehicle,
                     "owned": vehicle_id in owned_ids,
-                    "selected": any(
-                        row["vehicle_id"] == vehicle_id and row["selected"]
-                        for row in owned
-                    )
+                    "selected": vehicle_id in selected_ids
                 }
                 for vehicle_id, vehicle in VEHICLES.items()
             ]
@@ -547,29 +581,50 @@ async def buy_vehicle(
             raise HTTPException(status_code=404, detail="Игрок не найден")
 
         if player["current_district"] != "Восточный район":
-            raise HTTPException(status_code=403, detail="Автосалон находится в Восточном районе")
+            raise HTTPException(
+                status_code=403,
+                detail="Автосалон находится в Восточном районе"
+            )
 
         existing = connection.execute(
-            "SELECT vehicle_id FROM player_vehicles WHERE username = ? AND vehicle_id = ?",
+            """
+            SELECT vehicle_id FROM player_vehicles
+            WHERE username = ? AND vehicle_id = ?
+            """,
             (username, vehicle_id)
         ).fetchone()
 
         if existing:
-            raise HTTPException(status_code=400, detail="Эта машина уже куплена")
+            raise HTTPException(
+                status_code=400,
+                detail="Эта машина уже куплена"
+            )
 
         vehicle = VEHICLES[vehicle_id]
 
         if player["balance"] < vehicle["price"]:
-            raise HTTPException(status_code=400, detail="Недостаточно монет")
+            raise HTTPException(
+                status_code=400,
+                detail="Недостаточно монет"
+            )
 
+        # Списываем деньги
         connection.execute(
             "UPDATE players SET balance = balance - ? WHERE username = ?",
             (vehicle["price"], username)
         )
 
+        # Снимаем выбор со старой машины
+        connection.execute(
+            "UPDATE player_vehicles SET selected = 0 WHERE username = ?",
+            (username,)
+        )
+
+        # Покупаем и выбираем новую машину
         connection.execute(
             """
-            INSERT INTO player_vehicles (username, vehicle_id, purchased_at, selected)
+            INSERT INTO player_vehicles
+            (username, vehicle_id, purchased_at, selected)
             VALUES (?, ?, ?, 1)
             """,
             (username, vehicle_id, datetime.now(timezone.utc).isoformat())
@@ -577,7 +632,11 @@ async def buy_vehicle(
 
         connection.commit()
 
-        return {"success": True, "message": f"Ты купил {vehicle['name']}!"}
+        return {
+            "success": True,
+            "message": f"Ты купил {vehicle['name']}! Теперь она выбрана."
+        }
+
     finally:
         connection.close()
 
