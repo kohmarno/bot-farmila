@@ -351,12 +351,6 @@
         </button>
 
         <button onclick="closeCity()">🚪 Назад</button>
-        <div id="vehicleShop" style="display:none; margin-top:20px;">
-    <h2>🚗 Автосалон</h2>
-    <p>Выбирай автомобиль. Купленные машины останутся у тебя навсегда!</p>
-    <div id="vehicleList"></div>
-    <button onclick="closeVehicleShop()">⬅️ Назад в город</button>
-</div>
     </div>
 
     <!-- МАГАЗИН УЛУЧШЕНИЙ -->
@@ -394,7 +388,15 @@
         <button onclick="closeUpgradeShop()">🚪 Выйти из лавки</button>
     </div>
 
+<div id="vehicleShop" style="display:none; margin-top:20px;">
+    <h2>🚗 Автосалон</h2>
+    <p>Выбирай автомобиль. Купленные машины останутся у тебя навсегда!</p>
+    <div id="vehicleList"></div>
+    <button onclick="closeVehicleShop()">⬅️ Назад в город</button>
+</div>
+
 <!-- ПОДПОЛЬНОЕ КАЗИНО -->
+
 
 <div id="casino" style="display: none; margin-top: 20px;">
     <div class="casino-scene">
@@ -639,18 +641,27 @@ if (vehicleShopButton) {
 }
 
 async function openVehicleShop() {
-    if (!currentPlayer ||
-        currentPlayer.current_district !== "Восточный район" ||
-        currentPlayer.travel_destination) {
-        alert("Автосалон доступен только в Восточном районе!");
+    if (!currentPlayer) {
+        await loadPlayer();
+    }
+
+    if (!currentPlayer) return;
+
+    if (currentPlayer.current_district !== "Восточный район") {
+        alert("🚗 Автосалон находится только в Восточном районе!");
         return;
     }
 
+    if (currentPlayer.travel_destination) {
+        alert("🚕 Сначала дождись окончания поездки!");
+        return;
+    }
+
+    document.getElementById("city").style.display = "none";
     document.getElementById("vehicleShop").style.display = "block";
 
     await loadVehicles();
 }
-
 function closeVehicleShop() {
     document.getElementById("vehicleShop").style.display = "none";
     document.getElementById("city").style.display = "block";
