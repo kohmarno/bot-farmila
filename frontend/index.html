@@ -703,52 +703,42 @@ async function loadVehicles() {
             time.textContent =
                 "⏱️ Поездка: " + vehicle.travel_seconds + " секунд";
 
-            const button = document.createElement("button");
+            item.append(title, price, time);
 
-            if (vehicle.selected) {
-                button.textContent = "✅ Выбрана";
-                button.disabled = true;
-            } else if (vehicle.owned) {
-                button.textContent = "🚗 Выбрать";
-                button.onclick = () => selectVehicle(vehicle.id);
+            if (vehicle.owned) {
+                const selectButton = document.createElement("button");
+
+                if (vehicle.selected) {
+                    selectButton.textContent = "✅ Выбрана";
+                    selectButton.disabled = true;
+                } else {
+                    selectButton.textContent = "🚗 Выбрать";
+                    selectButton.onclick = () => selectVehicle(vehicle.id);
+                }
+
+                const sellButton = document.createElement("button");
+                sellButton.textContent =
+                    "💰 Продать за " +
+                    Math.floor(vehicle.price * 0.6).toLocaleString("ru-RU");
+
+                sellButton.style.background = "#a83232";
+                sellButton.onclick = () => sellVehicle(vehicle.id);
+
+                item.append(selectButton, sellButton);
+
             } else {
-                button.textContent = "💰 Купить";
-                button.onclick = () => buyVehicle(vehicle.id);
+                const buyButton = document.createElement("button");
+                buyButton.textContent = "💰 Купить";
+                buyButton.onclick = () => buyVehicle(vehicle.id);
+
+                item.appendChild(buyButton);
             }
 
-            item.append(title, price, time, button);
             list.appendChild(item);
         });
 
     } catch (error) {
         list.textContent = "❌ " + error.message;
-    }
-}
-
-async function buyVehicle(vehicleId) {
-    if (!confirm("Купить этот автомобиль?")) return;
-
-    try {
-        const response = await fetch(
-            `${API}/player/${playerId}/vehicles/${vehicleId}/buy`,
-            {
-                method: "POST",
-                headers: authHeaders
-            }
-        );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            throw new Error(data.detail || "Не удалось купить машину");
-        }
-
-        alert(data.message);
-        await loadPlayer();
-        await loadVehicles();
-
-    } catch (error) {
-        alert("❌ " + error.message);
     }
 }
 
@@ -769,6 +759,38 @@ async function selectVehicle(vehicleId) {
         }
 
         alert(data.message);
+        await loadVehicles();
+
+    } catch (error) {
+        alert("❌ " + error.message);
+    }
+}
+
+async function sellVehicle(vehicleId) {
+    const vehicle = vehicleId;
+
+    if (!confirm(`Продать ${vehicle} за 60% стоимости?`)) {
+        return;
+    }
+
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/vehicles/${vehicleId}/sell`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Не удалось продать машину");
+        }
+
+        alert(data.message);
+
+        await loadPlayer();
         await loadVehicles();
 
     } catch (error) {

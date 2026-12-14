@@ -681,6 +681,105 @@ async def select_vehicle(
     finally:
         connection.close()
 
+@app.post("/player/{username}/vehicles/{vehicle_id}/sell")
+async def sell_vehicle(
+    username: str,
+    vehicle_id: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    if vehicle_id not in VEHICLES:
+        raise HTTPException(status_code=404, detail="Такой машины нет")
+
+    connection = get_connection()
+
+    try:
+        player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if player is None:
+            raise HTTPException(status_code=404, detail="Игрок не найден")
+
+        if player["current_district"] != "Восточный район":
+            raise HTTPException(
+                status_code=403,
+                detail="Продать машину можно только в Восточном районе"
+            )
+
+        owned = connection.execute(
+            """
+            SELECT vehicle_id, selected
+            FROM player_vehicles
+            WHERE username = ? AND vehicle_id = ?
+            """,
+            (username, vehicle_id)
+        ).fetchone()
+
+        if not owned:
+            raise HTTPException(
+                status_code=400,
+                detail="У тебя нет этой машины"
+            )
+
+        vehicle = VEHICLES[vehicle_id]
+        refund = vehicle["price"] * 60 // 100
+
+        # Удаляем автомобиль
+        connection.execute(
+            """
+            DELETE FROM player_vehicles
+            WHERE username = ? AND vehicle_id = ?
+            """,
+            (username, vehicle_id)
+        )
+
+        # Возвращаем 60% стоимости
+        connection.execute(
+            "UPDATE players SET balance = balance + ? WHERE username = ?",
+            (refund, username)
+        )
+
+        # Если продана выбранная машина, выбираем другую
+        if owned["selected"]:
+            connection.execute(
+                "UPDATE player_vehicles SET selected = 0 WHERE username = ?",
+                (username,)
+            )
+
+            next_vehicle = connection.execute(
+                """
+                SELECT vehicle_id
+                FROM player_vehicles
+                WHERE username = ?
+                ORDER BY purchased_at DESC
+                LIMIT 1
+                """,
+                (username,)
+            ).fetchone()
+
+            if next_vehicle:
+                connection.execute(
+                    """
+                    UPDATE player_vehicles
+                    SET selected = 1
+                    WHERE username = ? AND vehicle_id = ?
+                    """,
+                    (username, next_vehicle["vehicle_id"])
+                )
+
+        connection.commit()
+
+        return {
+            "success": True,
+            "refund": refund,
+            "message": f"Машина {vehicle['name']} продана за {refund} монет!"
+        }
+
+    finally:
+        connection.close()
 
 @app.post("/player/{username}/travel")
 async def start_travel(
