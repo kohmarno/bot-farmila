@@ -1906,3 +1906,202 @@ async def blackjack_stand(
 
     finally:
         connection.close()
+
+
+# =====================================
+# РАБОТА ТАКСИСТА
+# =====================================
+
+TAXI_TRIP_SECONDS = 40
+TAXI_ENERGY_COST = 6
+
+
+@app.post("/player/{username}/taxi/start")
+async def start_taxi_job(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    connection = get_connection()
+
+    try:
+        player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if player is None:
+            raise HTTPException(status_code=404, detail="Игрок не найден")
+
+        player = update_travel_status(player, connection)
+
+        if player["travel_destination"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Нельзя брать заказ во время поездки между районами"
+            )
+
+        restore_energy(player, connection)
+        connection.commit()
+
+        player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        existing_job = connection.execute(
+            "SELECT * FROM taxi_jobs WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if existing_job:
+            started_at = datetime.fromisoformat(existing_job["started_at"])
+            elapsed = (datetime.now(timezone.utc) - started_at).total_seconds()
+            remaining = max(0, TAXI_TRIP_SECONDS - int(elapsed))
+
+            if remaining > 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Заказ уже выполняется. Осталось секунд: {remaining}"
+                )
+
+            raise HTTPException(
+                status_code=400,
+                detail="Заказ уже завершён. Забери награду перед новым заказом."
+            )
+
+        cursor = connection.execute(
+            """
+            UPDATE players
+            SET energy = energy - 6,
+                last_energy_update = ?
+            WHERE username = ? AND energy >= 6
+            """,
+            (datetime.now(timezone.utc).isoformat(), username)
+        )
+
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Недостаточно энергии. Для заказа нужно 6 единиц."
+            )
+
+        started_at = datetime.now(timezone.utc)
+        reward = random.randint(300, 800)
+
+        connection.execute(
+            """
+            INSERT INTO taxi_jobs (username, started_at, reward)
+            VALUES (?, ?, ?)
+            """,
+            (username, started_at.isoformat(), reward)
+        )
+
+        connection.commit()
+
+        updated_player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        return {
+            "success": True,
+            "message": "Заказ принят! Поехали!",
+            "duration": TAXI_TRIP_SECONDS,
+            "started_at": started_at.isoformat(),
+            "energy_cost": TAXI_ENERGY_COST,
+            "energy": updated_player["energy"]
+        }
+
+    finally:
+        connection.close()
+
+
+@app.post("/player/{username}/taxi/finish")
+async def finish_taxi_job(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    connection = get_connection()
+
+    try:
+        job = connection.execute(
+            "SELECT * FROM taxi_jobs WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if job is None:
+            raise HTTPException(
+                status_code=400,
+                detail="У тебя нет активного заказа такси"
+            )
+
+        started_at = datetime.fromisoformat(job["started_at"])
+        elapsed = (datetime.now(timezone.utc) - started_at).total_seconds()
+        remaining = max(0, TAXI_TRIP_SECONDS - int(elapsed))
+
+        if elapsed < TAXI_TRIP_SECONDS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Поездка ещё не завершена. Осталось секунд: {remaining}"
+            )
+
+        # Удаляем заказ условно: повторный запрос не сможет выдать награду второй раз.
+        cursor = connection.execute(
+            """
+            DELETE FROM taxi_jobs
+            WHERE username = ? AND started_at = ?
+            """,
+            (username, job["started_at"])
+        )
+
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Этот заказ уже был завершён"
+            )
+
+        player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if player is None:
+            raise HTTPException(status_code=404, detail="Игрок не найден")
+
+        reward = job["reward"]
+        new_experience, new_level, gained_experience = add_experience(
+            player, 20
+        )
+
+        connection.execute(
+            """
+            UPDATE players
+            SET balance = balance + ?,
+                experience = ?,
+                level = ?
+            WHERE username = ?
+            """,
+            (reward, new_experience, new_level, username)
+        )
+
+        connection.commit()
+
+        updated_player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        return {
+            "success": True,
+            "message": "Поездка завершена! Награда получена.",
+            "reward": reward,
+            "gained_experience": gained_experience,
+            "player": dict(updated_player)
+        }
+
+    finally:
+        connection.close()

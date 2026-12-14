@@ -476,6 +476,17 @@
         <button id="mineButton" onclick="openMine()" disabled>
             🔒 Шахта (с 2 уровня)
         </button>
+        <br><br>
+
+        <button id="taxiButton" onclick="startTaxiJob()">
+            🚕 Работа таксиста
+        </button>
+        <div id="taxiPanel" style="display:none; background:#365b2d; border:2px solid #a6c76b; border-radius:12px; padding:15px; margin:12px 0;">
+            <h3>🚕 Работа таксиста</h3>
+            <p id="taxiDescription">Пассажир ждёт поездку. Заказ займёт 40 секунд.</p>
+            <p id="taxiTimer" style="font-size:22px; color:#ffe69a; font-weight:bold;"></p>
+            <p id="taxiMessage"></p>
+        </div>
 
         <div id="farmTimer" style="font-size: 14px; margin: 5px 0 15px;">
             Ферма готова!
@@ -1206,6 +1217,141 @@ function closeJobs() {
     document.getElementById("jobsButton").style.display = "inline-block";
     document.getElementById("cityButton").style.display = "inline-block";
 }
+
+// РАБОТА ТАКСИСТА
+
+let taxiInterval = null;
+let taxiFinishInProgress = false;
+
+function showTaxiPanel() {
+    document.getElementById("taxiPanel").style.display = "block";
+}
+
+async function startTaxiJob() {
+    const button = document.getElementById("taxiButton");
+    const message = document.getElementById("taxiMessage");
+
+    button.disabled = true;
+    message.textContent = "🔎 Ищем пассажира...";
+
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/taxi/start`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Не удалось взять заказ");
+        }
+
+        const startedAt = data.started_at
+            ? new Date(data.started_at).getTime()
+            : Date.now();
+
+        localStorage.setItem("taxiStartedAt", String(startedAt));
+        showTaxiPanel();
+
+        document.getElementById("taxiDescription").textContent =
+            "🧍 Пассажир найден! Вези его до места назначения.";
+        message.textContent =
+            "✅ Заказ принят! Потрачено 6 энергии. Награда будет после поездки.";
+
+        await loadPlayer();
+        runTaxiTimer(startedAt, Number(data.duration || 40));
+
+    } catch (error) {
+        message.textContent = "❌ " + error.message;
+        button.disabled = false;
+    }
+}
+
+function runTaxiTimer(startedAt, duration) {
+    if (taxiInterval) {
+        clearInterval(taxiInterval);
+    }
+
+    showTaxiPanel();
+
+    function update() {
+        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+        const remaining = Math.max(0, duration - elapsed);
+
+        document.getElementById("taxiTimer").textContent =
+            "⏱️ Осталось: " + remaining + " сек.";
+
+        if (remaining <= 0) {
+            clearInterval(taxiInterval);
+            taxiInterval = null;
+            finishTaxiJob();
+        }
+    }
+
+    update();
+    taxiInterval = setInterval(update, 1000);
+}
+
+async function finishTaxiJob() {
+    if (taxiFinishInProgress) return;
+    taxiFinishInProgress = true;
+
+    const message = document.getElementById("taxiMessage");
+    message.textContent = "🏁 Заказ выполнен! Получаем оплату...";
+
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/taxi/finish`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Не удалось завершить заказ");
+        }
+
+        localStorage.removeItem("taxiStartedAt");
+        document.getElementById("taxiTimer").textContent = "✅ Поездка завершена!";
+        message.textContent =
+            `🎉 Получено ${data.reward} монет и ${data.gained_experience} опыта!`;
+
+        await loadPlayer();
+
+    } catch (error) {
+        message.textContent = "❌ " + error.message;
+        // Не удаляем сохранённое время: можно повторить завершение заказа.
+    } finally {
+        taxiFinishInProgress = false;
+        document.getElementById("taxiButton").disabled = false;
+    }
+}
+
+function restoreTaxiTimer() {
+    const savedStartedAt = Number(localStorage.getItem("taxiStartedAt") || 0);
+    if (!savedStartedAt) return;
+
+    const elapsed = Math.floor((Date.now() - savedStartedAt) / 1000);
+
+    if (elapsed >= 40) {
+        showTaxiPanel();
+        finishTaxiJob();
+    } else {
+        showTaxiPanel();
+        document.getElementById("taxiDescription").textContent =
+            "🧍 Пассажир уже в машине. Довези его до места назначения!";
+        runTaxiTimer(savedStartedAt, 40);
+        document.getElementById("taxiButton").disabled = true;
+    }
+}
+
+restoreTaxiTimer();
 
 // ФЕРМА
 

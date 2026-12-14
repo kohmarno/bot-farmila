@@ -139,5 +139,13 @@ def init_db():
         )
     """)
 
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS taxi_jobs (
+            username TEXT PRIMARY KEY,
+            started_at TEXT NOT NULL,
+            reward INTEGER NOT NULL
+        )
+    """)
+
     connection.commit()
     connection.close()
