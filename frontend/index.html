@@ -1227,6 +1227,16 @@ function showTaxiPanel() {
     document.getElementById("taxiPanel").style.display = "block";
 }
 
+// Пока такси выполняет заказ, вся игра заблокирована.
+// Таймер продолжает работать, но выйти в город или начать другую работу нельзя.
+function setTaxiLock(active) {
+    const gameCard = document.querySelector(".card");
+    const adminPanel = document.getElementById("adminPanel");
+
+    if (gameCard) gameCard.inert = active;
+    if (adminPanel) adminPanel.inert = active;
+}
+
 async function startTaxiJob() {
     const button = document.getElementById("taxiButton");
     const message = document.getElementById("taxiMessage");
@@ -1252,17 +1262,22 @@ async function startTaxiJob() {
         const startedAt = data.started_at
             ? new Date(data.started_at).getTime()
             : Date.now();
+        const duration = Number(data.duration || 40);
+        const destination = data.destination || "другой район";
 
         localStorage.setItem("taxiStartedAt", String(startedAt));
+        localStorage.setItem("taxiDuration", String(duration));
+        localStorage.setItem("taxiDestination", destination);
+
         showTaxiPanel();
-
         document.getElementById("taxiDescription").textContent =
-            "🧍 Пассажир найден! Вези его до места назначения.";
+            `🧍 Пассажир найден! Едем в район: ${destination}.`;
         message.textContent =
-            "✅ Заказ принят! Потрачено 6 энергии. Награда будет после поездки.";
+            "✅ Заказ принят! Потрачено 6 энергии. Во время поездки остальные действия недоступны.";
 
+        setTaxiLock(true);
         await loadPlayer();
-        runTaxiTimer(startedAt, Number(data.duration || 40));
+        runTaxiTimer(startedAt, duration);
 
     } catch (error) {
         message.textContent = "❌ " + error.message;
@@ -1294,7 +1309,6 @@ function runTaxiTimer(startedAt, duration) {
     update();
     taxiInterval = setInterval(update, 1000);
 }
-
 
 async function finishTaxiJob() {
     if (taxiFinishInProgress) return;
@@ -1338,44 +1352,72 @@ async function finishTaxiJob() {
             throw new Error("Не удалось получить награду. Попробуй ещё раз.");
         }
 
+        const destination =
+            data.destination ||
+            localStorage.getItem("taxiDestination") ||
+            "новый район";
+
         localStorage.removeItem("taxiStartedAt");
+        localStorage.removeItem("taxiDuration");
+        localStorage.removeItem("taxiDestination");
 
         document.getElementById("taxiTimer").textContent =
             "✅ Поездка завершена!";
+        document.getElementById("taxiDescription").textContent =
+            `📍 Ты прибыл в район: ${destination}.`;
 
         message.textContent =
             `🎉 Получено ${data.reward} монет и ${data.gained_experience} опыта!`;
 
+        setTaxiLock(false);
+        button.disabled = false;
         await loadPlayer();
 
     } catch (error) {
-        message.textContent = "❌ " + error.message;
+        message.textContent = "❌ " + error.message +
+            " Заказ остаётся активным — попробуй обновить игру.";
     } finally {
         taxiFinishInProgress = false;
-        button.disabled = false;
+
+        // Не разблокируем игру, пока заказ не завершён на сервере.
+        const taxiStillActive = Boolean(
+            localStorage.getItem("taxiStartedAt")
+        );
+        setTaxiLock(taxiStillActive);
+        button.disabled = taxiStillActive;
     }
 }
 
-
 function restoreTaxiTimer() {
-    const savedStartedAt = Number(localStorage.getItem("taxiStartedAt") || 0);
+    const savedStartedAt = Number(
+        localStorage.getItem("taxiStartedAt") || 0
+    );
     if (!savedStartedAt) return;
+
+    const duration = Number(
+        localStorage.getItem("taxiDuration") || 40
+    );
+    const destination =
+        localStorage.getItem("taxiDestination") || "другой район";
+
+    setTaxiLock(true);
+    showTaxiPanel();
+
+    document.getElementById("taxiDescription").textContent =
+        `🧍 Пассажир в машине. Едем в район: ${destination}.`;
 
     const elapsed = Math.floor((Date.now() - savedStartedAt) / 1000);
 
-    if (elapsed >= 40) {
-        showTaxiPanel();
+    if (elapsed >= duration) {
         finishTaxiJob();
     } else {
-        showTaxiPanel();
-        document.getElementById("taxiDescription").textContent =
-            "🧍 Пассажир уже в машине. Довези его до места назначения!";
-        runTaxiTimer(savedStartedAt, 40);
+        runTaxiTimer(savedStartedAt, duration);
         document.getElementById("taxiButton").disabled = true;
     }
 }
 
 restoreTaxiTimer();
+
 
 // ФЕРМА
 

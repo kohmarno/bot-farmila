@@ -266,6 +266,42 @@ def check_player_access(username, init_data):
             status_code=403,
             detail="Нельзя управлять чужим игроком"
         )
+def ensure_taxi_destination_column(connection):
+    """Добавляет поле маршрута для старых и новых баз данных."""
+    if connection.is_postgres:
+        connection.execute("""
+            ALTER TABLE taxi_jobs
+            ADD COLUMN IF NOT EXISTS destination TEXT
+        """)
+    else:
+        columns = [
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(taxi_jobs)").fetchall()
+        ]
+        if "destination" not in columns:
+            connection.execute("ALTER TABLE taxi_jobs ADD COLUMN destination TEXT")
+
+
+def get_active_taxi_job(connection, username):
+    ensure_taxi_destination_column(connection)
+    return connection.execute(
+        "SELECT * FROM taxi_jobs WHERE username = ?",
+        (username,)
+    ).fetchone()
+
+
+def block_during_taxi(connection, username):
+    job = get_active_taxi_job(connection, username)
+    if job:
+        started_at = datetime.fromisoformat(job["started_at"])
+        elapsed = (datetime.now(timezone.utc) - started_at).total_seconds()
+        remaining = max(0, TAXI_TRIP_SECONDS - int(elapsed))
+        raise HTTPException(
+            status_code=400,
+            detail=f"Ты выполняешь заказ такси. Осталось секунд: {remaining}. Сначала заверши поездку."
+        )
+
+
 def get_admin_role(telegram_id):
     connection = get_connection()
 
@@ -314,6 +350,8 @@ async def startup():
     connection = get_connection()
 
     try:
+        ensure_taxi_destination_column(connection)
+        connection.commit()
         connection.execute(
             """
             INSERT INTO admins (telegram_id, role, added_at)
@@ -445,6 +483,7 @@ async def start_travel(
         if player is None:
             raise HTTPException(status_code=404, detail="Игрок не найден")
 
+        block_during_taxi(connection, username)
         player = update_travel_status(player, connection)
 
         if player["travel_destination"]:
@@ -555,7 +594,10 @@ async def buy_upgrade(
 
     connection = get_connection()
 
+    # Во время заказа такси другие действия недоступны.
+
     try:
+        block_during_taxi(connection, username)
         player = connection.execute(
             "SELECT * FROM players WHERE username = ?",
             (username,)
@@ -708,7 +750,10 @@ async def work(
 
     connection = get_connection()
 
+    # Во время заказа такси другие действия недоступны.
+
     try:
+        block_during_taxi(connection, username)
         player = connection.execute(
             "SELECT * FROM players WHERE username = ?",
             (username,)
@@ -768,7 +813,10 @@ async def finish_farm(
 
     connection = get_connection()
 
+    # Во время заказа такси другие действия недоступны.
+
     try:
+        block_during_taxi(connection, username)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS farm_completions (
                 username TEXT PRIMARY KEY,
@@ -862,7 +910,10 @@ async def rest(
 
     connection = get_connection()
 
+    # Во время заказа такси другие действия недоступны.
+
     try:
+        block_during_taxi(connection, username)
         player = connection.execute(
             "SELECT * FROM players WHERE username = ?",
             (username,)
@@ -916,7 +967,10 @@ async def finish_mine(
 
     connection = get_connection()
 
+    # Во время заказа такси другие действия недоступны.
+
     try:
+        block_during_taxi(connection, username)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS mine_progress (
                 username TEXT PRIMARY KEY,
@@ -1027,7 +1081,10 @@ async def casino_spin(
 
     connection = get_connection()
 
+    # Во время заказа такси другие действия недоступны.
+
     try:
+        block_during_taxi(connection, username)
         player = connection.execute(
             "SELECT * FROM players WHERE username = ?",
             (username,)
@@ -1361,6 +1418,7 @@ BLACKJACK_MAX_BET = 10000
 
 
 def check_casino_player(username, connection):
+    block_during_taxi(connection, username)
     player = connection.execute(
         "SELECT * FROM players WHERE username = ?",
         (username,)
@@ -1922,98 +1980,80 @@ async def start_taxi_job(
     x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
 ):
     check_player_access(username, x_telegram_init_data)
-
     connection = get_connection()
 
     try:
+        ensure_taxi_destination_column(connection)
         player = connection.execute(
-            "SELECT * FROM players WHERE username = ?",
-            (username,)
+            "SELECT * FROM players WHERE username = ?", (username,)
         ).fetchone()
-
         if player is None:
             raise HTTPException(status_code=404, detail="Игрок не найден")
 
         player = update_travel_status(player, connection)
-
         if player["travel_destination"]:
             raise HTTPException(
                 status_code=400,
-                detail="Нельзя брать заказ во время поездки между районами"
+                detail="Нельзя брать заказ во время обычной поездки между районами"
+            )
+
+        existing_job = get_active_taxi_job(connection, username)
+        if existing_job:
+            started_at_old = datetime.fromisoformat(existing_job["started_at"])
+            elapsed_old = (datetime.now(timezone.utc) - started_at_old).total_seconds()
+            remaining_old = max(0, TAXI_TRIP_SECONDS - int(elapsed_old))
+            if remaining_old > 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Заказ уже выполняется. Осталось секунд: {remaining_old}"
+                )
+            raise HTTPException(
+                status_code=400,
+                detail="Заказ завершён по времени. Забери награду кнопкой завершения поездки."
             )
 
         restore_energy(player, connection)
         connection.commit()
-
         player = connection.execute(
-            "SELECT * FROM players WHERE username = ?",
-            (username,)
+            "SELECT * FROM players WHERE username = ?", (username,)
         ).fetchone()
-
-        existing_job = connection.execute(
-            "SELECT * FROM taxi_jobs WHERE username = ?",
-            (username,)
-        ).fetchone()
-
-        if existing_job:
-            started_at = datetime.fromisoformat(existing_job["started_at"])
-            elapsed = (datetime.now(timezone.utc) - started_at).total_seconds()
-            remaining = max(0, TAXI_TRIP_SECONDS - int(elapsed))
-
-            if remaining > 0:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Заказ уже выполняется. Осталось секунд: {remaining}"
-                )
-
-            raise HTTPException(
-                status_code=400,
-                detail="Заказ уже завершён. Забери награду перед новым заказом."
-            )
 
         cursor = connection.execute(
-            """
-            UPDATE players
-            SET energy = energy - 6,
-                last_energy_update = ?
-            WHERE username = ? AND energy >= 6
-            """,
-            (datetime.now(timezone.utc).isoformat(), username)
+            """UPDATE players
+               SET energy = energy - ?, last_energy_update = ?
+               WHERE username = ? AND energy >= ?""",
+            (TAXI_ENERGY_COST, datetime.now(timezone.utc).isoformat(), username, TAXI_ENERGY_COST)
         )
-
         if cursor.rowcount == 0:
             raise HTTPException(
                 status_code=400,
                 detail="Недостаточно энергии. Для заказа нужно 6 единиц."
             )
 
+        possible_destinations = [
+            district for district in DISTRICTS
+            if district != player["current_district"]
+        ]
+        destination = random.choice(possible_destinations)
         started_at = datetime.now(timezone.utc)
         reward = random.randint(300, 800)
 
         connection.execute(
-            """
-            INSERT INTO taxi_jobs (username, started_at, reward)
-            VALUES (?, ?, ?)
-            """,
-            (username, started_at.isoformat(), reward)
+            """INSERT INTO taxi_jobs (username, started_at, reward, destination)
+               VALUES (?, ?, ?, ?)""",
+            (username, started_at.isoformat(), reward, destination)
         )
-
         connection.commit()
-
-        updated_player = connection.execute(
-            "SELECT * FROM players WHERE username = ?",
-            (username,)
-        ).fetchone()
 
         return {
             "success": True,
             "message": "Заказ принят! Поехали!",
             "duration": TAXI_TRIP_SECONDS,
             "started_at": started_at.isoformat(),
+            "destination": destination,
             "energy_cost": TAXI_ENERGY_COST,
-            "energy": updated_player["energy"]
+            "energy": player["energy"] - TAXI_ENERGY_COST
         }
-
     finally:
         connection.close()
 
@@ -2024,84 +2064,66 @@ async def finish_taxi_job(
     x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
 ):
     check_player_access(username, x_telegram_init_data)
-
     connection = get_connection()
 
     try:
-        job = connection.execute(
-            "SELECT * FROM taxi_jobs WHERE username = ?",
-            (username,)
-        ).fetchone()
-
+        ensure_taxi_destination_column(connection)
+        job = get_active_taxi_job(connection, username)
         if job is None:
-            raise HTTPException(
-                status_code=400,
-                detail="У тебя нет активного заказа такси"
-            )
+            raise HTTPException(status_code=400, detail="У тебя нет активного заказа такси")
 
         started_at = datetime.fromisoformat(job["started_at"])
         elapsed = (datetime.now(timezone.utc) - started_at).total_seconds()
         remaining = max(0, TAXI_TRIP_SECONDS - int(elapsed))
-
         if elapsed < TAXI_TRIP_SECONDS:
             raise HTTPException(
                 status_code=400,
                 detail=f"Поездка ещё не завершена. Осталось секунд: {remaining}"
             )
 
-        # Удаляем заказ условно: повторный запрос не сможет выдать награду второй раз.
-        cursor = connection.execute(
-            """
-            DELETE FROM taxi_jobs
-            WHERE username = ? AND started_at = ?
-            """,
-            (username, job["started_at"])
-        )
-
-        if cursor.rowcount == 0:
-            raise HTTPException(
-                status_code=400,
-                detail="Этот заказ уже был завершён"
-            )
-
         player = connection.execute(
-            "SELECT * FROM players WHERE username = ?",
-            (username,)
+            "SELECT * FROM players WHERE username = ?", (username,)
         ).fetchone()
-
         if player is None:
             raise HTTPException(status_code=404, detail="Игрок не найден")
 
+        destination = job["destination"]
+        if not destination or destination not in DISTRICTS:
+            destination = random.choice([
+                district for district in DISTRICTS
+                if district != player["current_district"]
+            ])
+
         reward = job["reward"]
-        new_experience, new_level, gained_experience = add_experience(
-            player, 20
+        new_experience, new_level, gained_experience = add_experience(player, 20)
+
+        cursor = connection.execute(
+            "DELETE FROM taxi_jobs WHERE username = ? AND started_at = ?",
+            (username, job["started_at"])
         )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=400, detail="Этот заказ уже был завершён")
 
         connection.execute(
-            """
-            UPDATE players
-            SET balance = balance + ?,
-                experience = ?,
-                level = ?
-            WHERE username = ?
-            """,
-            (reward, new_experience, new_level, username)
+            """UPDATE players
+               SET current_district = ?, travel_destination = NULL,
+                   travel_arrives_at = NULL, balance = balance + ?,
+                   experience = ?, level = ?
+               WHERE username = ?""",
+            (destination, reward, new_experience, new_level, username)
         )
-
         connection.commit()
 
         updated_player = connection.execute(
-            "SELECT * FROM players WHERE username = ?",
-            (username,)
+            "SELECT * FROM players WHERE username = ?", (username,)
         ).fetchone()
-
         return {
             "success": True,
-            "message": "Поездка завершена! Награда получена.",
+            "message": "Поездка завершена! Ты прибыл в новый район.",
             "reward": reward,
             "gained_experience": gained_experience,
+            "destination": destination,
             "player": dict(updated_player)
         }
-
     finally:
         connection.close()
