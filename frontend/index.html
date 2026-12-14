@@ -1295,30 +1295,54 @@ function runTaxiTimer(startedAt, duration) {
     taxiInterval = setInterval(update, 1000);
 }
 
+
 async function finishTaxiJob() {
     if (taxiFinishInProgress) return;
     taxiFinishInProgress = true;
 
     const message = document.getElementById("taxiMessage");
+    const button = document.getElementById("taxiButton");
+
     message.textContent = "🏁 Заказ выполнен! Получаем оплату...";
 
     try {
-        const response = await fetch(
-            `${API}/player/${playerId}/taxi/finish`,
-            {
-                method: "POST",
-                headers: authHeaders
+        let data = null;
+
+        // Повторяем запрос, если сервер просит подождать ещё секунду.
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const response = await fetch(
+                `${API}/player/${playerId}/taxi/finish`,
+                {
+                    method: "POST",
+                    headers: authHeaders
+                }
+            );
+
+            data = await response.json();
+
+            if (response.ok) break;
+
+            if (
+                response.status === 400 &&
+                data.detail &&
+                data.detail.includes("Поездка ещё не завершена")
+            ) {
+                await new Promise(resolve => setTimeout(resolve, 1100));
+                continue;
             }
-        );
 
-        const data = await response.json();
-
-        if (!response.ok) {
             throw new Error(data.detail || "Не удалось завершить заказ");
         }
 
+        if (!data || !data.success) {
+            throw new Error("Не удалось получить награду. Попробуй ещё раз.");
+        }
+
         localStorage.removeItem("taxiStartedAt");
-        document.getElementById("taxiTimer").textContent = "✅ Поездка завершена!";
+
+        document.getElementById("taxiTimer").textContent =
+            "✅ Поездка завершена!";
+
         message.textContent =
             `🎉 Получено ${data.reward} монет и ${data.gained_experience} опыта!`;
 
@@ -1326,12 +1350,12 @@ async function finishTaxiJob() {
 
     } catch (error) {
         message.textContent = "❌ " + error.message;
-        // Не удаляем сохранённое время: можно повторить завершение заказа.
     } finally {
         taxiFinishInProgress = false;
-        document.getElementById("taxiButton").disabled = false;
+        button.disabled = false;
     }
 }
+
 
 function restoreTaxiTimer() {
     const savedStartedAt = Number(localStorage.getItem("taxiStartedAt") || 0);
