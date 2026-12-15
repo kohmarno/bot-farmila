@@ -53,6 +53,23 @@ UPGRADES = {
     }
 }
 
+# Настройки игрового автомата казино
+
+import random
+
+CASINO_SYMBOLS = ["🍒", "🍋", "🍇", "💎", "7️⃣"]
+
+CASINO_MIN_BET = 100
+CASINO_MAX_BET = 10000
+
+CASINO_MULTIPLIERS = {
+    "🍒": 3,
+    "🍋": 4,
+    "🍇": 5,
+    "💎": 10,
+    "7️⃣": 20
+}
+
 
 def verify_telegram_init_data(init_data: str) -> str:
     bot_token = os.getenv("BOT_TOKEN")
@@ -929,6 +946,105 @@ async def finish_mine(
             "mined_ore": mined_ore,
             "reward": reward,
             "gained_experience": gained_experience
+        }
+
+    finally:
+        connection.close()
+
+
+@app.post("/player/{username}/casino/spin")
+async def casino_spin(
+    username: str,
+    bet: int,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    if bet < CASINO_MIN_BET or bet > CASINO_MAX_BET:
+        raise HTTPException(
+            status_code=400,
+            detail="Ставка должна быть от 100 до 10000 монет"
+        )
+
+    if bet % 100 != 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Ставка должна быть кратна 100"
+        )
+
+    connection = get_connection()
+
+    try:
+        player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if player is None:
+            raise HTTPException(status_code=404, detail="Игрок не найден")
+
+        player = update_travel_status(player, connection)
+
+        if player["current_district"] != "Западный район":
+            raise HTTPException(
+                status_code=403,
+                detail="Казино находится в Западном районе"
+            )
+
+        if player["travel_destination"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Нельзя играть во время поездки"
+            )
+
+        cursor = connection.execute(
+            """
+            UPDATE players
+            SET balance = balance - ?
+            WHERE username = ? AND balance >= ?
+            """,
+            (bet, username, bet)
+        )
+
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Недостаточно монет для ставки"
+            )
+
+        symbols = [
+            random.choice(CASINO_SYMBOLS)
+            for _ in range(3)
+        ]
+
+        payout = 0
+
+        if symbols[0] == symbols[1] == symbols[2]:
+            payout = bet * CASINO_MULTIPLIERS[symbols[0]]
+
+            connection.execute(
+                """
+                UPDATE players
+                SET balance = balance + ?
+                WHERE username = ?
+                """,
+                (payout, username)
+            )
+
+        connection.commit()
+
+        updated_player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        return {
+            "symbols": symbols,
+            "bet": bet,
+            "payout": payout,
+            "net": payout - bet,
+            "balance": updated_player["balance"],
+            "win": payout > 0
         }
 
     finally:

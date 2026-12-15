@@ -106,6 +106,81 @@
         box-shadow: inset 0 0 18px #241309;
         margin: 15px 0;
     }
+    /* ПОДПОЛЬНОЕ КАЗИНО */
+
+.casino-scene {
+    background: radial-gradient(circle, #35113f, #100817 75%);
+    border: 3px solid #a020f0;
+    border-radius: 18px;
+    padding: 18px;
+    margin: 15px 0;
+    color: #ffffff;
+    text-align: center;
+    box-shadow:
+        0 0 12px #a020f0,
+        inset 0 0 25px #5b0870;
+}
+
+.casino-scene h2 {
+    color: #ff315d;
+    text-shadow: 0 0 12px #ff1744;
+}
+
+.casino-scene h3 {
+    color: #d98cff;
+}
+
+#casinoCoins {
+    background: #210c2b;
+    border: 2px solid #ff315d;
+    border-radius: 10px;
+    padding: 12px;
+    margin: 15px 0;
+    font-weight: bold;
+    color: #ffd700;
+}
+
+.slot-machine {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    background: #09050d;
+    border: 3px solid #ff315d;
+    border-radius: 15px;
+    padding: 15px;
+    margin: 15px 0;
+    box-shadow: 0 0 15px #ff1744;
+}
+
+.slot-machine div {
+    background: #ffffff;
+    color: #111111;
+    border-radius: 10px;
+    width: 75px;
+    height: 75px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 38px;
+    box-shadow: inset 0 0 10px #777777;
+}
+
+#casinoBet {
+    padding: 12px;
+    border-radius: 8px;
+    font-size: 16px;
+    margin: 10px;
+}
+
+#casino button {
+    background: linear-gradient(135deg, #a000d0, #ff1744);
+    color: white;
+    border: 2px solid #ff6b91;
+    border-radius: 10px;
+    padding: 12px 18px;
+    font-weight: bold;
+    margin: 8px;
+}
 
     .shop-sign {
         background: linear-gradient(180deg, #a66a36, #633819);
@@ -252,6 +327,13 @@
         <button class="districtButton" onclick="travelTo('Западный район')">
             🔵 Западный район
         </button>
+        <button
+    id="casinoEntryButton"
+    onclick="openCasino()"
+    style="display: none;"
+>
+    🎰 Подпольное казино
+</button>
 
         <button class="districtButton" onclick="travelTo('Восточный район')">
             🟠 Восточный район
@@ -298,6 +380,53 @@
 
         <button onclick="closeUpgradeShop()">🚪 Выйти из лавки</button>
     </div>
+
+    <!-- ПОДПОЛЬНОЕ КАЗИНО -->
+
+<div id="casino" style="display: none; margin-top: 20px;">
+
+    <div class="casino-scene">
+
+        <h2>🎰 ПОДПОЛЬНОЕ КАЗИНО 🎰</h2>
+
+        <p>Добро пожаловать в наше заведение...</p>
+        <p>Здесь удача решает всё!</p>
+
+        <div id="casinoCoins">
+            🪙 Твои монеты: загрузка...
+        </div>
+
+        <h3>🎰 ИГРОВОЙ АВТОМАТ</h3>
+
+        <div class="slot-machine">
+            <div id="slot1">❓</div>
+            <div id="slot2">❓</div>
+            <div id="slot3">❓</div>
+        </div>
+
+        <p>Выбери размер ставки:</p>
+
+        <select id="casinoBet">
+            <option value="100">100 монет</option>
+            <option value="500">500 монет</option>
+            <option value="1000">1000 монет</option>
+            <option value="5000">5000 монет</option>
+            <option value="10000">10000 монет</option>
+        </select>
+
+        <button onclick="spinSlots()">
+            🎰 КРУТИТЬ БАРАБАНЫ
+        </button>
+
+        <div id="casinoMessage"></div>
+
+    </div>
+
+    <button onclick="closeCasino()">
+        🚪 Покинуть казино
+    </button>
+
+</div>
 
     <div id="jobs" style="display: none; margin-top: 20px;">
         <h2>💼 Работы</h2>
@@ -460,6 +589,12 @@ function renderTravel(player) {
     const timerElement = document.getElementById("travelTimer");
     const buttons = document.querySelectorAll(".districtButton");
     const shopButton = document.getElementById("shopEntryButton");
+    const casinoButton = document.getElementById("casinoEntryButton");
+
+casinoButton.style.display =
+    player.current_district === "Западный район" && !player.travel_destination
+        ? "inline-block"
+        : "none";
 
 shopButton.style.display =
     player.current_district === "Северный район" && !player.travel_destination
@@ -594,6 +729,87 @@ async function openUpgradeShop() {
 
 function closeUpgradeShop() {
     document.getElementById("upgradeShop").style.display = "none";
+    document.getElementById("city").style.display = "block";
+    loadPlayer();
+}
+
+async function openCasino() {
+    if (!currentPlayer) {
+        await loadPlayer();
+    }
+
+    if (!currentPlayer) return;
+
+    if (currentPlayer.current_district !== "Западный район") {
+        alert("🎰 Казино находится только в Западном районе!");
+        return;
+    }
+
+    if (currentPlayer.travel_destination) {
+        alert("🚕 Сначала дождись окончания поездки!");
+        return;
+    }
+
+    document.getElementById("city").style.display = "none";
+    document.getElementById("casino").style.display = "block";
+
+    document.getElementById("casinoCoins").textContent =
+        "🪙 Твои монеты: " + currentPlayer.balance;
+
+    document.getElementById("casinoMessage").textContent =
+        "Добро пожаловать! Испытай удачу.";
+}
+
+async function spinSlots() {
+    const bet = Number(document.getElementById("casinoBet").value);
+    const button = document.querySelector("#casino button[onclick='spinSlots()']");
+    const message = document.getElementById("casinoMessage");
+
+    button.disabled = true;
+    message.textContent = "🎰 Барабаны крутятся...";
+
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/casino/spin?bet=${bet}`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Не удалось сыграть");
+        }
+
+        document.getElementById("slot1").textContent = data.symbols[0];
+        document.getElementById("slot2").textContent = data.symbols[1];
+        document.getElementById("slot3").textContent = data.symbols[2];
+
+        document.getElementById("casinoCoins").textContent =
+            "🪙 Твои монеты: " + data.balance;
+
+        if (data.win) {
+            message.textContent =
+                `🎉 ПОБЕДА! Выплата: ${data.payout} монет. Чистый выигрыш: +${data.net}!`;
+        } else {
+            message.textContent =
+                `😢 Не повезло! Ты проиграл ${bet} монет. Попробуй ещё раз!`;
+        }
+
+        await loadPlayer();
+
+    } catch (error) {
+        message.textContent = "❌ " + error.message;
+    } finally {
+        button.disabled = false;
+    }
+}
+
+
+function closeCasino() {
+    document.getElementById("casino").style.display = "none";
     document.getElementById("city").style.display = "block";
     loadPlayer();
 }
