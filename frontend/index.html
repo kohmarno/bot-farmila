@@ -381,28 +381,14 @@
         <button onclick="closeUpgradeShop()">🚪 Выйти из лавки</button>
     </div>
 
-    <!-- ПОДПОЛЬНОЕ КАЗИНО -->
+<!-- ПОДПОЛЬНОЕ КАЗИНО -->
 
 <div id="casino" style="display: none; margin-top: 20px;">
-
     <div class="casino-scene">
-
         <h2>🎰 ПОДПОЛЬНОЕ КАЗИНО 🎰</h2>
+        <p>Добро пожаловать! Испытай удачу!</p>
 
-        <p>Добро пожаловать в наше заведение...</p>
-        <p>Здесь удача решает всё!</p>
-
-        <div id="casinoCoins">
-            🪙 Твои монеты: загрузка...
-        </div>
-
-        <h3>🎰 ИГРОВОЙ АВТОМАТ</h3>
-
-        <div class="slot-machine">
-            <div id="slot1">❓</div>
-            <div id="slot2">❓</div>
-            <div id="slot3">❓</div>
-        </div>
+        <div id="casinoCoins">🪙 Твои монеты: загрузка...</div>
 
         <p>Выбери размер ставки:</p>
 
@@ -414,18 +400,71 @@
             <option value="10000">10000 монет</option>
         </select>
 
-        <button onclick="spinSlots()">
-            🎰 КРУТИТЬ БАРАБАНЫ
+        <hr>
+
+        <h3>🎰 Игровой автомат</h3>
+
+        <div class="slot-machine">
+            <div id="slot1">❓</div>
+            <div id="slot2">❓</div>
+            <div id="slot3">❓</div>
+        </div>
+
+        <button onclick="spinSlots()">🎰 Крутить барабаны</button>
+
+        <hr>
+
+        <h3>🎡 Рулетка</h3>
+        <p>Выбери, на что поставить:</p>
+
+        <button onclick="playRoulette('red')">🔴 Красное</button>
+        <button onclick="playRoulette('black')">⚫ Чёрное</button>
+        <button onclick="playRoulette('even')">Чётное</button>
+        <button onclick="playRoulette('odd')">Нечётное</button>
+
+        <p>Или поставь на конкретное число:</p>
+
+        <input
+            id="rouletteNumber"
+            type="number"
+            min="0"
+            max="36"
+            placeholder="Число от 0 до 36"
+            style="padding:12px; width:80%; border-radius:8px;"
+        >
+
+        <button onclick="playRoulette('number')">🎯 Поставить на число</button>
+
+        <div id="rouletteMessage"></div>
+
+        <hr>
+
+        <h3>🃏 Блэкджек</h3>
+        <p>Набери 21 очко и обыграй дилера!</p>
+
+        <div id="blackjackTable" style="display:none;">
+            <h3>Твои карты</h3>
+            <div id="playerCards"></div>
+            <p id="playerScore"></p>
+
+            <h3>Карты дилера</h3>
+            <div id="dealerCards"></div>
+            <p id="dealerScore"></p>
+
+            <button id="hitButton" onclick="blackjackHit()">🃏 Ещё карту</button>
+            <button id="standButton" onclick="blackjackStand()">✋ Хватит</button>
+        </div>
+
+        <button id="blackjackStartButton" onclick="blackjackStart()">
+            🃏 Начать игру
         </button>
 
-        <div id="casinoMessage"></div>
+        <div id="blackjackMessage"></div>
 
+        <div id="casinoMessage"></div>
     </div>
 
-    <button onclick="closeCasino()">
-        🚪 Покинуть казино
-    </button>
-
+    <button onclick="closeCasino()">🚪 Покинуть казино</button>
 </div>
 
     <div id="jobs" style="display: none; margin-top: 20px;">
@@ -812,6 +851,211 @@ function closeCasino() {
     document.getElementById("casino").style.display = "none";
     document.getElementById("city").style.display = "block";
     loadPlayer();
+}
+
+// РУЛЕТКА
+
+async function playRoulette(type) {
+    const bet = Number(document.getElementById("casinoBet").value);
+    const message = document.getElementById("rouletteMessage");
+
+    let betValue = -1;
+
+    if (type === "number") {
+        betValue = Number(document.getElementById("rouletteNumber").value);
+
+        if (
+            !Number.isInteger(betValue) ||
+            betValue < 0 ||
+            betValue > 36
+        ) {
+            message.textContent = "❌ Введи число от 0 до 36!";
+            return;
+        }
+    }
+
+    message.textContent = "🎡 Рулетка крутится...";
+
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/casino/roulette?bet=${bet}&bet_type=${type}&bet_value=${betValue}`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Ошибка рулетки");
+        }
+
+        const colorEmoji = data.color === "red"
+            ? "🔴"
+            : data.color === "black"
+                ? "⚫"
+                : "🟢";
+
+        if (data.win) {
+            message.textContent =
+                `🎉 Выпало ${data.number} ${colorEmoji}! Победа! Выплата: ${data.payout} монет.`;
+        } else {
+            message.textContent =
+                `😢 Выпало ${data.number} ${colorEmoji}. Ставка проиграла.`;
+        }
+
+        document.getElementById("casinoCoins").textContent =
+            "🪙 Твои монеты: " + data.balance;
+
+        await loadPlayer();
+
+    } catch (error) {
+        message.textContent = "❌ " + error.message;
+    }
+}
+
+
+// БЛЭКДЖЕК
+
+function renderBlackjackCards(elementId, cards) {
+    const element = document.getElementById(elementId);
+
+    element.innerHTML = "";
+
+    cards.forEach(card => {
+        const item = document.createElement("span");
+
+        item.textContent = card.rank + card.suit;
+        item.style.display = "inline-block";
+        item.style.background = "#fff";
+        item.style.color =
+            card.suit === "♥" || card.suit === "♦"
+                ? "#d00000"
+                : "#111";
+
+        item.style.padding = "12px";
+        item.style.margin = "4px";
+        item.style.borderRadius = "8px";
+        item.style.fontSize = "22px";
+        item.style.fontWeight = "bold";
+
+        element.appendChild(item);
+    });
+}
+
+function updateBlackjack(data) {
+    renderBlackjackCards("playerCards", data.player_cards);
+    renderBlackjackCards("dealerCards", data.dealer_cards);
+
+    document.getElementById("playerScore").textContent =
+        "Очки: " + data.player_score;
+
+    document.getElementById("dealerScore").textContent =
+        data.status === "playing"
+            ? "Очки: скрыты"
+            : "Очки: " + data.dealer_score;
+
+    const playing = data.status === "playing";
+
+    document.getElementById("hitButton").style.display =
+        playing ? "inline-block" : "none";
+
+    document.getElementById("standButton").style.display =
+        playing ? "inline-block" : "none";
+
+    document.getElementById("blackjackStartButton").style.display =
+        playing ? "none" : "inline-block";
+
+    document.getElementById("blackjackTable").style.display =
+        "block";
+
+    const messages = {
+        win: "🎉 Ты победил!",
+        lose: "😢 Дилер победил!",
+        push: "🤝 Ничья! Ставка возвращена.",
+        bust: "💥 Перебор! Ты проиграл.",
+        blackjack: "🎉 Блэкджек! Отличная победа!",
+        dealer_blackjack: "😢 У дилера блэкджек!",
+        playing: "Твой ход!"
+    };
+
+    document.getElementById("blackjackMessage").textContent =
+        (messages[data.status] || "Игра завершена.") +
+        (data.payout ? " Выплата: " + data.payout + " монет." : "");
+
+    if (data.balance !== undefined) {
+        document.getElementById("casinoCoins").textContent =
+            "🪙 Твои монеты: " + data.balance;
+    }
+}
+
+async function blackjackStart() {
+    const bet = Number(document.getElementById("casinoBet").value);
+    const message = document.getElementById("blackjackMessage");
+
+    message.textContent = "🃏 Раздаём карты...";
+
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/casino/blackjack/start?bet=${bet}`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Не удалось начать игру");
+        }
+
+        updateBlackjack(data);
+        await loadPlayer();
+
+    } catch (error) {
+        message.textContent = "❌ " + error.message;
+    }
+}
+
+async function blackjackHit() {
+    await blackjackAction("hit");
+}
+
+async function blackjackStand() {
+    await blackjackAction("stand");
+}
+
+async function blackjackAction(action) {
+    const message = document.getElementById("blackjackMessage");
+
+    message.textContent = "⏳ Подожди...";
+
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/casino/blackjack/${action}`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Ошибка игры");
+        }
+
+        updateBlackjack(data);
+
+        if (data.status !== "playing") {
+            await loadPlayer();
+        }
+
+    } catch (error) {
+        message.textContent = "❌ " + error.message;
+    }
 }
 
 async function loadUpgrades() {

@@ -1346,3 +1346,563 @@ async def admin_me(
         "role": role
     }
 
+
+# =====================================
+# РУЛЕТКА И БЛЭКДЖЕК
+# =====================================
+
+ROULETTE_RED = {
+    1, 3, 5, 7, 9, 12, 14, 16, 18,
+    19, 21, 23, 25, 27, 30, 32, 34, 36
+}
+
+BLACKJACK_MIN_BET = 100
+BLACKJACK_MAX_BET = 10000
+
+
+def check_casino_player(username, connection):
+    player = connection.execute(
+        "SELECT * FROM players WHERE username = ?",
+        (username,)
+    ).fetchone()
+
+    if player is None:
+        raise HTTPException(status_code=404, detail="Игрок не найден")
+
+    player = update_travel_status(player, connection)
+
+    if player["current_district"] != "Западный район":
+        raise HTTPException(
+            status_code=403,
+            detail="Казино находится в Западном районе"
+        )
+
+    if player["travel_destination"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Нельзя играть во время поездки"
+        )
+
+    return player
+
+
+def validate_casino_bet(bet):
+    if bet < 100 or bet > 10000 or bet % 100 != 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Ставка должна быть от 100 до 10000 и кратна 100"
+        )
+
+
+# -------------------------------------
+# РУЛЕТКА
+# -------------------------------------
+
+@app.post("/player/{username}/casino/roulette")
+async def roulette(
+    username: str,
+    bet: int,
+    bet_type: str,
+    bet_value: int = -1,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+    validate_casino_bet(bet)
+
+    allowed_types = ["red", "black", "even", "odd", "number"]
+
+    if bet_type not in allowed_types:
+        raise HTTPException(
+            status_code=400,
+            detail="Неизвестный тип ставки"
+        )
+
+    if bet_type == "number" and not 0 <= bet_value <= 36:
+        raise HTTPException(
+            status_code=400,
+            detail="Выбери число от 0 до 36"
+        )
+
+    connection = get_connection()
+
+    try:
+        player = check_casino_player(username, connection)
+
+        cursor = connection.execute(
+            """
+            UPDATE players
+            SET balance = balance - ?
+            WHERE username = ? AND balance >= ?
+            """,
+            (bet, username, bet)
+        )
+
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Недостаточно монет"
+            )
+
+        number = random.SystemRandom().randint(0, 36)
+
+        if number == 0:
+            color = "green"
+        elif number in ROULETTE_RED:
+            color = "red"
+        else:
+            color = "black"
+
+        won = False
+        multiplier = 0
+
+        if bet_type == "red" and color == "red":
+            won = True
+            multiplier = 2
+
+        elif bet_type == "black" and color == "black":
+            won = True
+            multiplier = 2
+
+        elif bet_type == "even" and number != 0 and number % 2 == 0:
+            won = True
+            multiplier = 2
+
+        elif bet_type == "odd" and number % 2 == 1:
+            won = True
+            multiplier = 2
+
+        elif bet_type == "number" and number == bet_value:
+            won = True
+            multiplier = 36
+
+        payout = bet * multiplier if won else 0
+
+        if payout:
+            connection.execute(
+                """
+                UPDATE players
+                SET balance = balance + ?
+                WHERE username = ?
+                """,
+                (payout, username)
+            )
+
+        connection.commit()
+
+        updated = connection.execute(
+            "SELECT balance FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        return {
+            "number": number,
+            "color": color,
+            "bet": bet,
+            "bet_type": bet_type,
+            "bet_value": bet_value if bet_type == "number" else None,
+            "win": won,
+            "multiplier": multiplier,
+            "payout": payout,
+            "net": payout - bet,
+            "balance": updated["balance"]
+        }
+
+    finally:
+        connection.close()
+
+
+# -------------------------------------
+# БЛЭКДЖЕК: ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+# -------------------------------------
+
+def ensure_blackjack_table(connection):
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS blackjack_games (
+            username TEXT PRIMARY KEY,
+            bet INTEGER NOT NULL,
+            player_cards TEXT NOT NULL,
+            dealer_cards TEXT NOT NULL,
+            deck TEXT,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    if connection.is_postgres:
+        connection.execute("""
+            ALTER TABLE blackjack_games
+            ADD COLUMN IF NOT EXISTS deck TEXT
+        """)
+    else:
+        columns = [
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(blackjack_games)"
+            ).fetchall()
+        ]
+
+        if "deck" not in columns:
+            connection.execute(
+                "ALTER TABLE blackjack_games ADD COLUMN deck TEXT"
+            )
+
+    connection.execute("""
+        UPDATE blackjack_games
+        SET deck = '[]'
+        WHERE deck IS NULL
+    """)
+
+
+def blackjack_deck():
+    suits = ["♠", "♥", "♦", "♣"]
+    ranks = [
+        "2", "3", "4", "5", "6", "7",
+        "8", "9", "10", "J", "Q", "K", "A"
+    ]
+
+    deck = [
+        {"rank": rank, "suit": suit}
+        for suit in suits
+        for rank in ranks
+    ]
+
+    random.SystemRandom().shuffle(deck)
+    return deck
+
+
+def blackjack_card_value(card):
+    rank = card["rank"]
+
+    if rank in ["J", "Q", "K"]:
+        return 10
+
+    if rank == "A":
+        return 11
+
+    return int(rank)
+
+
+def blackjack_score(cards):
+    score = sum(blackjack_card_value(card) for card in cards)
+    aces = sum(1 for card in cards if card["rank"] == "A")
+
+    while score > 21 and aces:
+        score -= 10
+        aces -= 1
+
+    return score
+
+
+def blackjack_draw(deck, cards):
+    if not deck:
+        deck.extend(blackjack_deck())
+
+    cards.append(deck.pop())
+
+
+def blackjack_response(player_cards, dealer_cards, status, bet, payout=0):
+    return {
+        "player_cards": player_cards,
+        "dealer_cards": dealer_cards,
+        "player_score": blackjack_score(player_cards),
+        "dealer_score": blackjack_score(dealer_cards),
+        "status": status,
+        "bet": bet,
+        "payout": payout
+    }
+
+
+# -------------------------------------
+# НАЧАТЬ БЛЭКДЖЕК
+# -------------------------------------
+
+@app.post("/player/{username}/casino/blackjack/start")
+async def blackjack_start(
+    username: str,
+    bet: int,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+    validate_casino_bet(bet)
+
+    connection = get_connection()
+
+    try:
+        ensure_blackjack_table(connection)
+
+        player = check_casino_player(username, connection)
+
+        existing = connection.execute(
+            "SELECT * FROM blackjack_games WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if existing:
+            raise HTTPException(
+                status_code=400,
+                detail="Сначала закончи предыдущую партию"
+            )
+
+        cursor = connection.execute(
+            """
+            UPDATE players
+            SET balance = balance - ?
+            WHERE username = ? AND balance >= ?
+            """,
+            (bet, username, bet)
+        )
+
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Недостаточно монет"
+            )
+
+        deck = blackjack_deck()
+
+        player_cards = []
+        dealer_cards = []
+
+        blackjack_draw(deck, player_cards)
+        blackjack_draw(deck, dealer_cards)
+        blackjack_draw(deck, player_cards)
+        blackjack_draw(deck, dealer_cards)
+
+        player_score = blackjack_score(player_cards)
+        dealer_score = blackjack_score(dealer_cards)
+
+        status = "playing"
+        payout = 0
+
+        if player_score == 21 and dealer_score == 21:
+            status = "push"
+            payout = bet
+
+        elif player_score == 21:
+            status = "blackjack"
+            payout = bet * 5 // 2
+
+        elif dealer_score == 21:
+            status = "dealer_blackjack"
+
+        if status != "playing":
+            if payout:
+                connection.execute(
+                    "UPDATE players SET balance = balance + ? WHERE username = ?",
+                    (payout, username)
+                )
+
+            connection.commit()
+
+            updated = connection.execute(
+                "SELECT balance FROM players WHERE username = ?",
+                (username,)
+            ).fetchone()
+
+            return {
+                **blackjack_response(
+                    player_cards,
+                    dealer_cards,
+                    status,
+                    bet,
+                    payout
+                ),
+                "balance": updated["balance"]
+            }
+
+        connection.execute(
+                       """
+            INSERT INTO blackjack_games
+            (username, bet, player_cards, dealer_cards, deck, status, created_at)
+            VALUES (?, ?, ?, ?, ?, 'playing', ?)
+            """,
+            (
+                username,
+                bet,
+                json.dumps(player_cards),
+                json.dumps(dealer_cards),
+                json.dumps(deck),
+                datetime.now(timezone.utc).isoformat()
+            )
+        )
+        connection.commit()
+
+        return {
+            **blackjack_response(
+                player_cards,
+                [dealer_cards[0]],
+                "playing",
+                bet
+            ),
+            "balance": player["balance"] - bet
+        }
+
+    finally:
+        connection.close()
+
+
+# -------------------------------------
+# ВЗЯТЬ КАРТУ
+# -------------------------------------
+
+@app.post("/player/{username}/casino/blackjack/hit")
+async def blackjack_hit(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    connection = get_connection()
+
+    try:
+        ensure_blackjack_table(connection)
+        check_casino_player(username, connection)
+
+        game = connection.execute(
+            "SELECT * FROM blackjack_games WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if not game or game["status"] != "playing":
+            raise HTTPException(
+                status_code=400,
+                detail="Нет активной партии"
+            )
+
+        player_cards = json.loads(game["player_cards"])
+        dealer_cards = json.loads(game["dealer_cards"])
+        deck = json.loads(game["deck"])
+
+        blackjack_draw(deck, player_cards)
+
+        score = blackjack_score(player_cards)
+
+        if score > 21:
+            connection.execute(
+                "DELETE FROM blackjack_games WHERE username = ?",
+                (username,)
+            )
+            connection.commit()
+
+            updated = connection.execute(
+                "SELECT balance FROM players WHERE username = ?",
+                (username,)
+            ).fetchone()
+
+            return {
+                **blackjack_response(
+                    player_cards,
+                    dealer_cards,
+                    "bust",
+                    game["bet"]
+                ),
+                "balance": updated["balance"]
+            }
+
+        connection.execute(
+            """
+            UPDATE blackjack_games
+            SET player_cards = ?, deck = ?
+            WHERE username = ?
+            """,
+            (json.dumps(player_cards), json.dumps(deck), username)
+        )
+
+        connection.commit()
+
+        return blackjack_response(
+            player_cards,
+            [dealer_cards[0]],
+            "playing",
+            game["bet"]
+        )
+
+    finally:
+        connection.close()
+
+# -------------------------------------
+# ОСТАНОВИТЬСЯ И ЗАВЕРШИТЬ БЛЭКДЖЕК
+# -------------------------------------
+
+@app.post("/player/{username}/casino/blackjack/stand")
+async def blackjack_stand(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    connection = get_connection()
+
+    try:
+        ensure_blackjack_table(connection)
+        check_casino_player(username, connection)
+
+        game = connection.execute(
+            "SELECT * FROM blackjack_games WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if not game or game["status"] != "playing":
+            raise HTTPException(
+                status_code=400,
+                detail="Нет активной партии"
+            )
+
+        player_cards = json.loads(game["player_cards"])
+        dealer_cards = json.loads(game["dealer_cards"])
+        deck = json.loads(game["deck"])
+        bet = game["bet"]
+
+        while blackjack_score(dealer_cards) < 17:
+            blackjack_draw(deck, dealer_cards)
+
+        player_score = blackjack_score(player_cards)
+        dealer_score = blackjack_score(dealer_cards)
+
+        if dealer_score > 21 or player_score > dealer_score:
+            status = "win"
+            payout = bet * 2
+
+        elif player_score == dealer_score:
+            status = "push"
+            payout = bet
+
+        else:
+            status = "lose"
+            payout = 0
+
+        connection.execute(
+            "DELETE FROM blackjack_games WHERE username = ?",
+            (username,)
+        )
+
+        if payout:
+            connection.execute(
+                """
+                UPDATE players
+                SET balance = balance + ?
+                WHERE username = ?
+                """,
+                (payout, username)
+            )
+
+        connection.commit()
+
+        updated = connection.execute(
+            "SELECT balance FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        return {
+            **blackjack_response(
+                player_cards,
+                dealer_cards,
+                status,
+                bet,
+                payout
+            ),
+            "balance": updated["balance"]
+        }
+
+    finally:
+        connection.close()
