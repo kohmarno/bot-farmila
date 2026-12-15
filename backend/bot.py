@@ -44,6 +44,10 @@ def main_keyboard():
 
 @dp.message(CommandStart())
 async def start(message: Message):
+    # В группах не показываем меню
+    if message.chat.type != "private":
+        return
+
     username = str(message.from_user.id)
 
     connection = get_connection()
