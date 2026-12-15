@@ -14,6 +14,7 @@ from aiogram.types import (
 )
 
 from database import get_connection
+from group_features.handlers import register_group_handlers
 
 TOKEN = os.getenv("BOT_TOKEN")
 
@@ -31,13 +32,15 @@ def main_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[
             [
-                KeyboardButton(text="🎮 Играть"),
-                KeyboardButton(text="🛠 Поддержка")
+                KeyboardButton(text="🎮 Играть")
+            ],
+            [
+                KeyboardButton(text="🛠 Поддержка"),
+                KeyboardButton(text="➕ Добавить бота в чат")
             ]
         ],
         resize_keyboard=True
     )
-
 
 @dp.message(CommandStart())
 async def start(message: Message):
@@ -104,8 +107,27 @@ async def support(message: Message):
         reply_markup=keyboard
     )
 
+@dp.message(lambda message: message.text == "➕ Добавить бота в чат")
+async def add_bot_to_group(message: Message):
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="➕ Добавить Farmila в группу",
+                    url="https://t.me/FarmilaGamebot?startgroup=true"
+                )
+            ]
+        ]
+    )
+
+    await message.answer(
+        "Добавь Farmila в свою группу и выдай боту права администратора, "
+        "чтобы он мог модерировать чат.",
+        reply_markup=keyboard
+    )
 
 async def main():
+    register_group_handlers(dp)
     await dp.start_polling(bot)
 
 
