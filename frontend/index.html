@@ -7,11 +7,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Бот Фармилка</title>
 
-    
 <style>
-    * {
-        box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
         background:
@@ -41,9 +38,7 @@
         font-size: 30px;
     }
 
-    h2 {
-        color: #ffe5a0;
-    }
+    h2 { color: #ffe5a0; }
 
     .stat {
         background: linear-gradient(145deg, #557c3d, #365b2d);
@@ -88,97 +83,119 @@
         transform: none;
     }
 
-    #energyTimer, #farmTimer {
+    #energyTimer, #farmTimer, #travelTimer {
         color: #ffe69a;
     }
-</style>
 
+    #travelInfo {
+        background: linear-gradient(145deg, #557c3d, #365b2d);
+        border: 2px solid #8eae5b;
+        border-radius: 13px;
+        padding: 12px;
+        margin: 15px 0;
+    }
+</style>
 </head>
 
 <body>
 
-    <div class="card">
-        <h1>🌾 Бот Фармилка</h1>
-        <div id="playerStats">
-    <h2 id="username">Игрок: Загрузка...</h2>
+<div class="card">
+    <h1>🌾 Бот Фармилка</h1>
+
+    <div id="playerStats">
+        <h2 id="username">Игрок: Загрузка...</h2>
 
         <div class="stat">🪙 Монеты: 10400</div>
         <div class="stat">❤️ Здоровье: 100</div>
+
         <div class="stat">
-    <div id="energy">⚡ Энергия: 0 / 100</div>
-    <div id="energyTimer" style="font-size: 14px; margin-top: 10px;">
-        Следующая энергия через 01:00
-    </div>
-</div>
+            <div id="energy">⚡ Энергия: 0 / 100</div>
+            <div id="energyTimer" style="font-size: 14px; margin-top: 10px;">
+                Следующая энергия через 01:00
+            </div>
+        </div>
+
         <div class="stat">⭐ Уровень: 1</div>
         <div class="stat">📈 Опыт: 10 / 100</div>
+    </div>
 
-       
+    <button id="jobsButton" onclick="openJobs()">💼 Работы</button>
+    <button id="cityButton" onclick="openCity()">🗺️ Город</button>
+
+    <div id="city" style="display: none; margin-top: 20px;">
+        <h2>🏙️ Карта города</h2>
+        <p>Выбери район, в который хочешь отправиться.</p>
+
+        <div id="travelInfo">
+            <p id="currentDistrict">📍 Ты находишься: Северный район</p>
+            <p id="travelTimer">🚕 Такси свободно</p>
+        </div>
+
+        <button class="districtButton" onclick="travelTo('Северный район')">
+            🟢 Северный район
+        </button>
+
+        <button class="districtButton" onclick="travelTo('Западный район')">
+            🔵 Западный район
+        </button>
+
+        <button class="districtButton" onclick="travelTo('Восточный район')">
+            🟠 Восточный район
+        </button>
+
+        <button class="districtButton" onclick="travelTo('Южный район')">
+            🟣 Южный район
+        </button>
+
+        <button onclick="closeCity()">🚪 Назад</button>
+    </div>
+
+    <div id="jobs" style="display: none; margin-top: 20px;">
+        <h2>💼 Работы</h2>
+
+        <button id="farmButton" onclick="openFarm()">🌾 Ферма</button>
+        <br><br>
+
+        <button id="mineButton" onclick="openMine()" disabled>
+            🔒 Шахта (с 2 уровня)
+        </button>
+
+        <div id="farmTimer" style="font-size: 14px; margin: 5px 0 15px;">
+            Ферма готова!
+        </div>
+
+        <button onclick="closeJobs()">🚪 Назад</button>
+    </div>
+
+    <div id="farm" style="display: none; margin-top: 20px;">
+        <h2>🌾 Ферма</h2>
+        <p>Собери весь урожай!</p>
+
+        <div id="farmField"></div>
+        <p id="farmResult">Собрано: 0 / 16</p>
+
+        <button onclick="closeFarm()">🚪 Выйти</button>
+    </div>
+
+    <div id="mine" style="display: none; margin-top: 20px;">
+        <h2>⛏️ Шахта</h2>
+        <p>Добывай руду!</p>
+
+        <button onclick="mineOre()">⛏️ Добыть руду</button>
+        <p id="mineResult">Добыто руды: 0</p>
+
+        <button onclick="closeMine()">🚪 Выйти</button>
+    </div>
 </div>
-<button id="jobsButton" onclick="openJobs()">💼 Работы</button>
-<button id="cityButton" onclick="openCity()">🗺️ Город</button>
 
-<div id="city" style="display: none; margin-top: 20px;">
-    <h2>🏙️ Карта города</h2>
-    <p>Выбери район, в который хочешь отправиться.</p>
+<script>
+const API = "https://bot-farmila-production.up.railway.app";
 
-    <button onclick="travelTo('Северный район')">🟢 Северный район</button>
-<button onclick="travelTo('Западный район')">🔵 Западный район</button>
-<button onclick="travelTo('Восточный район')">🟠 Восточный район</button>
-<button onclick="travelTo('Южный район')">🟣 Южный район</button>
-
-    <p id="currentDistrict">📍 Ты находишься: Северный район</p>
-
-    <button onclick="closeCity()">🚪 Назад</button>
-</div>
-
-<div id="jobs" style="display: none; margin-top: 20px;">
-    <h2>💼 Работы</h2>
-   <button id="farmButton" onclick="openFarm()">🌾 Ферма</button>
-   <br><br>
-
-<button id="mineButton" onclick="openMine()" disabled>
-    🔒 Шахта (с 2 уровня)
-</button>
-
-<div id="farmTimer" style="font-size: 14px; margin: 5px 0 15px;">
-    Ферма готова!
-</div>
-
-<button onclick="closeJobs()">🚪 Назад</button>
-</div>
-
-<div id="farm" style="display: none; margin-top: 20px;">
-    <h2>🌾 Ферма</h2>
-    <p>Собери весь урожай!</p>
-
-    <div id="farmField"></div>
-
-    <p id="farmResult">Собрано: 0 / 16</p>
-
-    <button onclick="closeFarm()">🚪 Выйти</button>
-</div>
-<div id="mine" style="display: none; margin-top: 20px;">
-    <h2>⛏️ Шахта</h2>
-    <p>Добывай руду!</p>
-
-    <button onclick="mineOre()">⛏️ Добыть руду</button>
-
-    <p id="mineResult">Добыто руды: 0</p>
-
-    <button onclick="closeMine()">🚪 Выйти</button>
-</div>
-
-    <script>
-        const tg = window.Telegram.WebApp;
+const tg = window.Telegram.WebApp;
 tg.ready();
 tg.expand();
 
 const telegramUser = tg.initDataUnsafe?.user;
-
-if (!telegramUser) {
-    alert("Открой игру через Telegram-бота!");
-}
 
 if (!telegramUser) {
     alert("Открой игру через Telegram-бота!");
@@ -191,91 +208,83 @@ const telegramInitData = tg.initData;
 const authHeaders = {
     "X-Telegram-Init-Data": telegramInitData
 };
-        async function loadPlayer() {
-            try {
-               const response = await fetch(
-    `https://bot-farmila-production.up.railway.app/player/${playerId}`,
-    {
-        headers: authHeaders
+
+let travelInterval = null;
+let travelEndTime = null;
+
+async function loadPlayer() {
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}`,
+            { headers: authHeaders }
+        );
+
+        if (!response.ok) {
+            throw new Error("Ошибка загрузки игрока");
+        }
+
+        const player = await response.json();
+
+        document.getElementById("username").textContent =
+            "Игрок: " + player.username;
+
+        const mineButton = document.getElementById("mineButton");
+
+        if (player.level >= 2) {
+            mineButton.disabled = false;
+            mineButton.textContent = "⛏️ Шахта";
+        } else {
+            mineButton.disabled = true;
+            mineButton.textContent = "🔒 Шахта (с 2 уровня)";
+        }
+
+        document.querySelectorAll(".stat")[0].textContent =
+            "🪙 Монеты: " + player.balance;
+
+        document.querySelectorAll(".stat")[1].textContent =
+            "❤️ Здоровье: " + player.health;
+
+        document.getElementById("energy").textContent =
+            "⚡ Энергия: " + player.energy + " / 100";
+
+        if (player.energy >= 100) {
+            document.getElementById("energyTimer").textContent =
+                "Энергия полностью восстановлена!";
+        } else {
+            const lastUpdate = new Date(player.last_energy_update);
+            const secondsPassed = Math.floor(
+                (Date.now() - lastUpdate.getTime()) / 1000
+            );
+            const secondsLeft = 60 - (secondsPassed % 60);
+
+            document.getElementById("energyTimer").textContent =
+                "Следующая энергия через 00:" +
+                String(secondsLeft).padStart(2, "0");
+        }
+
+        document.querySelectorAll(".stat")[3].textContent =
+            "⭐ Уровень: " + player.level;
+
+        document.querySelectorAll(".stat")[4].textContent =
+            "📈 Опыт: " + player.experience + " / 100";
+
+        renderTravel(player);
+
+    } catch (error) {
+        console.error(error);
+        alert("Не удалось подключиться к серверу!");
     }
-);
-
-                const player = await response.json();
-
-                document.getElementById("username").textContent =
-                    "Игрок: " + player.username;
-                    const mineButton = document.getElementById("mineButton");
-
-if (player.level >= 2) {
-    mineButton.disabled = false;
-    mineButton.textContent = "⛏️ Шахта";
-} else {
-    mineButton.disabled = true;
-    mineButton.textContent = "🔒 Шахта (с 2 уровня)";
 }
 
-                document.querySelectorAll(".stat")[0].textContent =
-                    "🪙 Монеты: " + player.balance;
+// ГОРОД
 
-                document.querySelectorAll(".stat")[1].textContent =
-                    "❤️ Здоровье: " + player.health;
-
-                document.getElementById("energy").textContent =
-    "⚡ Энергия: " + player.energy + " / 100";
-
-if (player.energy >= 100) {
-    document.getElementById("energyTimer").textContent =
-        "Энергия полностью восстановлена!";
-} else {
-    const lastUpdate = new Date(player.last_energy_update);
-    const secondsPassed = Math.floor((Date.now() - lastUpdate.getTime()) / 1000);
-    const secondsLeft = 60 - (secondsPassed % 60);
-
-    document.getElementById("energyTimer").textContent =
-        "Следующая энергия через 00:" + String(secondsLeft).padStart(2, "0");
-}
-
-              document.querySelectorAll(".stat")[3].textContent =
-    "⭐ Уровень: " + player.level;
-
-document.querySelectorAll(".stat")[4].textContent =
-    "📈 Опыт: " + player.experience + " / 100";
-
-            } catch (error) {
-                alert("Не удалось подключиться к серверу!");
-            }
-        }
-
-        async function work() {
-            try {
-                const response = await fetch(
-                  `https://bot-farmila-production.up.railway.app/player/${playerId}/work`,
-                   {
-    method: "POST",
-    headers: authHeaders
-}
-                );
-
-                const result = await response.json();
-
-                if (!response.ok) {
-                    alert(result.detail);
-                    return;
-                }
-
-                await loadPlayer();
-
-            } catch (error) {
-                alert("Не удалось выполнить работу!");
-            }
-        }
-
-        loadPlayer();
 function openCity() {
     document.getElementById("playerStats").style.display = "none";
     document.getElementById("jobsButton").style.display = "none";
     document.getElementById("cityButton").style.display = "none";
     document.getElementById("city").style.display = "block";
+
+    loadPlayer();
 }
 
 function closeCity() {
@@ -284,30 +293,144 @@ function closeCity() {
     document.getElementById("jobsButton").style.display = "inline-block";
     document.getElementById("cityButton").style.display = "inline-block";
 }
-let currentDistrict = "Северный район";
 
-function travelTo(district) {
-    currentDistrict = district;
+function renderTravel(player) {
+    const districtElement = document.getElementById("currentDistrict");
+    const timerElement = document.getElementById("travelTimer");
+    const buttons = document.querySelectorAll(".districtButton");
 
-    document.getElementById("currentDistrict").textContent =
-        "📍 Ты находишься: " + currentDistrict;
+    districtElement.textContent =
+        "📍 Ты находишься: " + player.current_district;
 
-    alert("🚕 Ты прибыл в район: " + currentDistrict);
+    if (player.travel_destination && player.travel_arrives_at) {
+        travelEndTime = new Date(player.travel_arrives_at).getTime();
+
+        buttons.forEach(button => button.disabled = true);
+
+        updateTravelTimer();
+        startTravelTimer();
+    } else {
+        travelEndTime = null;
+
+        if (travelInterval) {
+            clearInterval(travelInterval);
+            travelInterval = null;
+        }
+
+        buttons.forEach(button => button.disabled = false);
+        timerElement.textContent = "🚕 Такси свободно";
+    }
 }
+
+function startTravelTimer() {
+    if (travelInterval) {
+        clearInterval(travelInterval);
+    }
+
+    travelInterval = setInterval(updateTravelTimer, 1000);
+}
+
+function updateTravelTimer() {
+    if (!travelEndTime) return;
+
+    const remaining = Math.max(
+        0,
+        Math.ceil((travelEndTime - Date.now()) / 1000)
+    );
+
+    if (remaining <= 0) {
+        document.getElementById("travelTimer").textContent =
+            "🚕 Проверяем прибытие...";
+
+        clearInterval(travelInterval);
+        travelInterval = null;
+
+        loadPlayer();
+        return;
+    }
+
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+
+    document.getElementById("travelTimer").textContent =
+        "🚕 Едем в другой район. Осталось: " +
+        minutes + ":" + String(seconds).padStart(2, "0");
+}
+
+async function travelTo(district) {
+    try {
+        const buttons = document.querySelectorAll(".districtButton");
+        buttons.forEach(button => button.disabled = true);
+
+        const response = await fetch(
+            `${API}/player/${playerId}/travel?destination=${encodeURIComponent(district)}`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            alert(result.detail || "Не удалось вызвать такси.");
+            buttons.forEach(button => button.disabled = false);
+            return;
+        }
+
+        await loadPlayer();
+
+    } catch (error) {
+        console.error(error);
+        alert("Не удалось вызвать такси. Проверь подключение к серверу.");
+        document.querySelectorAll(".districtButton").forEach(
+            button => button.disabled = false
+        );
+    }
+}
+
+// РАБОТЫ
+
+async function work() {
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/work`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            alert(result.detail);
+            return;
+        }
+
+        await loadPlayer();
+
+    } catch (error) {
+        alert("Не удалось выполнить работу!");
+    }
+}
+
 function openJobs() {
     document.getElementById("playerStats").style.display = "none";
     document.getElementById("jobsButton").style.display = "none";
+    document.getElementById("cityButton").style.display = "none";
     document.getElementById("jobs").style.display = "block";
 }
 
 function closeJobs() {
     document.getElementById("jobs").style.display = "none";
     document.getElementById("playerStats").style.display = "block";
-    document.getElementById("jobsButton").style.display = "block";
+    document.getElementById("jobsButton").style.display = "inline-block";
+    document.getElementById("cityButton").style.display = "inline-block";
 }
 
+// ФЕРМА
 
-        
 function openFarm() {
     if (localStorage.getItem("farmCooldown") > Date.now()) {
         updateFarmTimer();
@@ -318,59 +441,21 @@ function openFarm() {
     document.getElementById("farm").style.display = "block";
     startFarm();
 }
-function openMine() {
-    document.getElementById("jobs").style.display = "none";
-    document.getElementById("mine").style.display = "block";
-}
 
-function closeMine() {
-    document.getElementById("mine").style.display = "none";
-    document.getElementById("jobs").style.display = "block";
-}
 function closeFarm() {
     document.getElementById("farm").style.display = "none";
     document.getElementById("jobs").style.display = "block";
 }
-let minedOre = 0;
 
-async function mineOre() {
-    try {
-        const response = await fetch(
-    `https://bot-farmila-production.up.railway.app/player/${playerId}/mine`,
-    {
-        method: "POST",
-        headers: authHeaders
-    }
-);
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            alert(data.detail);
-            return;
-        }
-
-        minedOre = data.mined_ore;
-
-        document.getElementById("mineResult").textContent =
-            "Добыто руды: " + minedOre + " / 10";
-
-        if (data.reward > 0) {
-            document.getElementById("mineResult").textContent =
-                "🎉 Получено 200 монет и 15 опыта!";
-
-            await loadPlayer();
-        }
-    } catch (error) {
-        alert("Не удалось связаться с сервером!");
-    }
-}
 function updateFarmTimer() {
     const button = document.getElementById("farmButton");
     const timer = document.getElementById("farmTimer");
 
     const cooldown = Number(localStorage.getItem("farmCooldown") || 0);
-    const remaining = Math.max(0, Math.ceil((cooldown - Date.now()) / 1000));
+    const remaining = Math.max(
+        0,
+        Math.ceil((cooldown - Date.now()) / 1000)
+    );
 
     if (remaining <= 0) {
         button.disabled = false;
@@ -400,7 +485,8 @@ function startFarm() {
     let rewardClaimed = false;
     const total = 16;
 
-    document.getElementById("farmResult").textContent = "Собрано: 0 / 16";
+    document.getElementById("farmResult").textContent =
+        "Собрано: 0 / 16";
 
     for (let i = 0; i < total; i++) {
         const plant = document.createElement("button");
@@ -424,12 +510,12 @@ function startFarm() {
 
                 try {
                     const response = await fetch(
-    `https://bot-farmila-production.up.railway.app/player/${playerId}/farm`,
-    {
-        method: "POST",
-        headers: authHeaders
-    }
-);
+                        `${API}/player/${playerId}/farm`,
+                        {
+                            method: "POST",
+                            headers: authHeaders
+                        }
+                    );
 
                     const data = await response.json();
 
@@ -439,12 +525,16 @@ function startFarm() {
 
                     await loadPlayer();
 
+                    localStorage.setItem(
+                        "farmCooldown",
+                        Date.now() + 5 * 60 * 1000
+                    );
 
-localStorage.setItem("farmCooldown", Date.now() + 5 * 60 * 1000);
-updateFarmTimer();
+                    updateFarmTimer();
 
-document.getElementById("farmResult").textContent =
-    "🎉 Урожай собран! +160 монет и +20 опыта!";
+                    document.getElementById("farmResult").textContent =
+                        "🎉 Урожай собран! +160 монет и +20 опыта!";
+
                 } catch (error) {
                     document.getElementById("farmResult").textContent =
                         "❌ " + error.message;
@@ -456,7 +546,58 @@ document.getElementById("farmResult").textContent =
     }
 }
 
-    </script>
+// ШАХТА
+
+function openMine() {
+    document.getElementById("jobs").style.display = "none";
+    document.getElementById("mine").style.display = "block";
+}
+
+function closeMine() {
+    document.getElementById("mine").style.display = "none";
+    document.getElementById("jobs").style.display = "block";
+}
+
+let minedOre = 0;
+
+async function mineOre() {
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/mine`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            alert(data.detail);
+            return;
+        }
+
+        minedOre = data.mined_ore;
+
+        document.getElementById("mineResult").textContent =
+            "Добыто руды: " + minedOre + " / 10";
+
+        if (data.reward > 0) {
+            document.getElementById("mineResult").textContent =
+                "🎉 Получено 200 монет и 15 опыта!";
+
+            await loadPlayer();
+        }
+
+    } catch (error) {
+        alert("Не удалось связаться с сервером!");
+    }
+}
+
+// ЗАГРУЗКА ИГРОКА
+
+loadPlayer();
+</script>
 
 </body>
 </html>
