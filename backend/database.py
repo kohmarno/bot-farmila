@@ -57,6 +57,11 @@ def init_db():
             balance INTEGER DEFAULT 10000,
             health INTEGER DEFAULT 100,
             energy INTEGER DEFAULT 100,
+            max_health INTEGER DEFAULT 100,
+            max_energy INTEGER DEFAULT 100,
+            health_regen_level INTEGER DEFAULT 0,
+            energy_regen_level INTEGER DEFAULT 0,
+            experience_bonus_level INTEGER DEFAULT 0,
             last_energy_update TEXT,
             level INTEGER DEFAULT 1,
             experience INTEGER DEFAULT 0,
@@ -66,22 +71,24 @@ def init_db():
         )
     """)
 
+    new_columns = {
+        "last_energy_update": "TEXT",
+        "last_health_update": "TEXT",
+        "current_district": "TEXT DEFAULT 'Северный район'",
+        "travel_destination": "TEXT",
+        "travel_arrives_at": "TEXT",
+        "max_health": "INTEGER DEFAULT 100",
+        "max_energy": "INTEGER DEFAULT 100",
+        "health_regen_level": "INTEGER DEFAULT 0",
+        "energy_regen_level": "INTEGER DEFAULT 0",
+        "experience_bonus_level": "INTEGER DEFAULT 0"
+    }
+
     if is_postgres:
-        connection.execute(
-            "ALTER TABLE players ADD COLUMN IF NOT EXISTS last_energy_update TEXT"
-        )
-        connection.execute("""
-            ALTER TABLE players
-            ADD COLUMN IF NOT EXISTS current_district TEXT DEFAULT 'Северный район'
-        """)
-        connection.execute("""
-            ALTER TABLE players
-            ADD COLUMN IF NOT EXISTS travel_destination TEXT
-        """)
-        connection.execute("""
-            ALTER TABLE players
-            ADD COLUMN IF NOT EXISTS travel_arrives_at TEXT
-        """)
+        for column, column_type in new_columns.items():
+            connection.execute(
+                f"ALTER TABLE players ADD COLUMN IF NOT EXISTS {column} {column_type}"
+            )
     else:
         columns = [
             row["name"]
@@ -90,25 +97,11 @@ def init_db():
             ).fetchall()
         ]
 
-        if "last_energy_update" not in columns:
-            connection.execute(
-                "ALTER TABLE players ADD COLUMN last_energy_update TEXT"
-            )
-
-        if "current_district" not in columns:
-            connection.execute(
-                "ALTER TABLE players ADD COLUMN current_district TEXT DEFAULT 'Северный район'"
-            )
-
-        if "travel_destination" not in columns:
-            connection.execute(
-                "ALTER TABLE players ADD COLUMN travel_destination TEXT"
-            )
-
-        if "travel_arrives_at" not in columns:
-            connection.execute(
-                "ALTER TABLE players ADD COLUMN travel_arrives_at TEXT"
-            )
+        for column, column_type in new_columns.items():
+            if column not in columns:
+                connection.execute(
+                    f"ALTER TABLE players ADD COLUMN {column} {column_type}"
+                )
 
     connection.execute("""
         CREATE TABLE IF NOT EXISTS farm_completions (

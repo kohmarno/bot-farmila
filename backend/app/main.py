@@ -1,4 +1,3 @@
-
 from fastapi import FastAPI, HTTPException, Header
 from datetime import datetime, timezone, timedelta
 from database import init_db, get_connection
@@ -24,6 +23,35 @@ DISTRICTS = [
 ]
 
 TRAVEL_SECONDS = 40
+
+# Настройки магазина
+UPGRADES = {
+    "max_health": {
+        "name": "❤️ Максимальное здоровье",
+        "base_price": 500,
+        "description": "+20 к максимальному здоровью за уровень"
+    },
+    "max_energy": {
+        "name": "⚡ Максимальная энергия",
+        "base_price": 500,
+        "description": "+20 к максимальной энергии за уровень"
+    },
+    "health_regen": {
+        "name": "💚 Регенерация здоровья",
+        "base_price": 400,
+        "description": "Ускоряет восстановление здоровья"
+    },
+    "energy_regen": {
+        "name": "🔋 Регенерация энергии",
+        "base_price": 400,
+        "description": "Ускоряет восстановление энергии"
+    },
+    "experience_bonus": {
+        "name": "⭐ Бонус опыта",
+        "base_price": 600,
+        "description": "+10% к получаемому опыту за уровень"
+    }
+}
 
 
 def verify_telegram_init_data(init_data: str) -> str:
@@ -93,11 +121,23 @@ def restore_energy(player, connection):
         return
 
     last_time = datetime.fromisoformat(last_update)
-    seconds_passed = (now - last_time).total_seconds()
-    energy_to_add = int(seconds_passed // 60)
+    seconds_passed = max(0, (now - last_time).total_seconds())
+
+    regen_level = player["energy_regen_level"] or 0
+    regen_seconds = max(15, 60 - regen_level * 10)
+
+    energy_to_add = int(seconds_passed // regen_seconds)
 
     if energy_to_add > 0:
-        new_energy = min(player["energy"] + energy_to_add, 100)
+        max_energy = player["max_energy"] or 100
+        new_energy = min(player["energy"] + energy_to_add, max_energy)
+
+        if new_energy >= max_energy:
+            new_update = now
+        else:
+            new_update = last_time + timedelta(
+                seconds=energy_to_add * regen_seconds
+            )
 
         connection.execute(
             """
@@ -106,8 +146,67 @@ def restore_energy(player, connection):
                 last_energy_update = ?
             WHERE username = ?
             """,
-            (new_energy, now.isoformat(), player["username"])
+            (new_energy, new_update.isoformat(), player["username"])
         )
+
+
+def restore_health(player, connection):
+    now = datetime.now(timezone.utc)
+    last_update = player["last_health_update"]
+
+    if last_update is None:
+        connection.execute(
+            """
+            UPDATE players
+            SET last_health_update = ?
+            WHERE username = ?
+            """,
+            (now.isoformat(), player["username"])
+        )
+        return
+
+    last_time = datetime.fromisoformat(last_update)
+    seconds_passed = max(0, (now - last_time).total_seconds())
+
+    regen_level = player["health_regen_level"] or 0
+    regen_seconds = max(15, 60 - regen_level * 10)
+
+    health_to_add = int(seconds_passed // regen_seconds)
+
+    if health_to_add > 0:
+        max_health = player["max_health"] or 100
+        new_health = min(player["health"] + health_to_add, max_health)
+
+        if new_health >= max_health:
+            new_update = now
+        else:
+            new_update = last_time + timedelta(
+                seconds=health_to_add * regen_seconds
+            )
+
+        connection.execute(
+            """
+            UPDATE players
+            SET health = ?,
+                last_health_update = ?
+            WHERE username = ?
+            """,
+            (new_health, new_update.isoformat(), player["username"])
+        )
+
+
+def add_experience(player, base_experience):
+    bonus_level = player["experience_bonus_level"] or 0
+    gained_experience = base_experience * (100 + bonus_level * 10) // 100
+
+    new_experience = player["experience"] + gained_experience
+    new_level = player["level"]
+
+    while new_experience >= 100:
+        new_experience -= 100
+        new_level += 1
+
+    return new_experience, new_level, gained_experience
 
 
 def update_travel_status(player, connection):
@@ -142,6 +241,16 @@ def update_travel_status(player, connection):
     return player
 
 
+def check_player_access(username, init_data):
+    telegram_id = verify_telegram_init_data(init_data)
+
+    if username != telegram_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нельзя управлять чужим игроком"
+        )
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -172,13 +281,7 @@ async def create_player(
     username: str,
     x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
 ):
-    telegram_id = verify_telegram_init_data(x_telegram_init_data)
-
-    if username != telegram_id:
-        raise HTTPException(
-            status_code=403,
-            detail="Нельзя создавать аккаунт от имени другого игрока"
-        )
+    check_player_access(username, x_telegram_init_data)
 
     connection = get_connection()
 
@@ -211,10 +314,7 @@ async def get_player(
     username: str,
     x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
 ):
-    telegram_id = verify_telegram_init_data(x_telegram_init_data)
-
-    if username != telegram_id:
-        raise HTTPException(status_code=403, detail="Нельзя открыть чужой аккаунт")
+    check_player_access(username, x_telegram_init_data)
 
     connection = get_connection()
 
@@ -237,6 +337,7 @@ async def get_player(
             ).fetchone()
 
         restore_energy(player, connection)
+        restore_health(player, connection)
         connection.commit()
 
         player = connection.execute(
@@ -258,10 +359,7 @@ async def start_travel(
     destination: str,
     x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
 ):
-    telegram_id = verify_telegram_init_data(x_telegram_init_data)
-
-    if username != telegram_id:
-        raise HTTPException(status_code=403, detail="Нельзя управлять чужим игроком")
+    check_player_access(username, x_telegram_init_data)
 
     if destination not in DISTRICTS:
         raise HTTPException(status_code=400, detail="Такого района нет")
@@ -322,15 +420,221 @@ async def start_travel(
         connection.close()
 
 
+# Получить список улучшений и их цены
+@app.get("/player/{username}/upgrades")
+async def get_upgrades(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    connection = get_connection()
+
+    try:
+        player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if player is None:
+            raise HTTPException(status_code=404, detail="Игрок не найден")
+
+        player = update_travel_status(player, connection)
+
+        result = []
+
+        level_fields = {
+            "max_health": "max_health",
+            "max_energy": "max_energy",
+            "health_regen": "health_regen_level",
+            "energy_regen": "energy_regen_level",
+            "experience_bonus": "experience_bonus_level"
+        }
+
+        for upgrade_id, upgrade in UPGRADES.items():
+            level = player[level_fields[upgrade_id]] or 0
+
+            result.append({
+                "id": upgrade_id,
+                "name": upgrade["name"],
+                "description": upgrade["description"],
+                "level": level,
+                "price": upgrade["base_price"] * (level + 1)
+            })
+
+        return {
+            "player": dict(player),
+            "upgrades": result
+        }
+
+    finally:
+        connection.close()
+
+
+# Купить один уровень улучшения
+@app.post("/player/{username}/upgrade/{upgrade_type}")
+async def buy_upgrade(
+    username: str,
+    upgrade_type: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    if upgrade_type not in UPGRADES:
+        raise HTTPException(status_code=400, detail="Такого улучшения нет")
+
+    connection = get_connection()
+
+    try:
+        player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if player is None:
+            raise HTTPException(status_code=404, detail="Игрок не найден")
+
+        player = update_travel_status(player, connection)
+
+        if player["current_district"] != "Северный район":
+            raise HTTPException(
+                status_code=403,
+                detail="Магазин улучшений находится в Северном районе"
+            )
+
+        if player["travel_destination"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Нельзя покупать улучшения во время поездки"
+            )
+
+        level_fields = {
+            "max_health": "max_health",
+            "max_energy": "max_energy",
+            "health_regen": "health_regen_level",
+            "energy_regen": "energy_regen_level",
+            "experience_bonus": "experience_bonus_level"
+        }
+
+        level = player[level_fields[upgrade_type]] or 0
+        price = UPGRADES[upgrade_type]["base_price"] * (level + 1)
+
+        if player["balance"] < price:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Не хватает монет. Нужно: {price}"
+            )
+
+      
+        if upgrade_type == "max_health":
+            if connection.is_postgres:
+                connection.execute(
+                    """
+                    UPDATE players
+                    SET balance = balance - ?,
+                        max_health = max_health + 20,
+                        health = LEAST(health + 20, max_health + 20)
+                    WHERE username = ?
+                    """,
+                    (price, username)
+                )
+            else:
+                connection.execute(
+                    """
+                    UPDATE players
+                    SET balance = balance - ?,
+                        max_health = max_health + 20,
+                        health = MIN(health + 20, max_health + 20)
+                    WHERE username = ?
+                    """,
+                    (price, username)
+                )
+
+        elif upgrade_type == "max_energy":
+            if connection.is_postgres:
+                connection.execute(
+                    """
+                    UPDATE players
+                    SET balance = balance - ?,
+                        max_energy = max_energy + 20,
+                        energy = LEAST(energy + 20, max_energy + 20)
+                    WHERE username = ?
+                    """,
+                    (price, username)
+                )
+            else:
+                connection.execute(
+                    """
+                    UPDATE players
+                    SET balance = balance - ?,
+                        max_energy = max_energy + 20,
+                        energy = MIN(energy + 20, max_energy + 20)
+                    WHERE username = ?
+                    """,
+                    (price, username)
+                )
+
+        elif upgrade_type == "health_regen":
+            connection.execute(
+                """
+                UPDATE players
+                SET balance = balance - ?,
+                    health_regen_level = health_regen_level + 1
+                WHERE username = ?
+                """,
+                (price, username)
+            )
+
+        elif upgrade_type == "energy_regen":
+            connection.execute(
+                """
+                UPDATE players
+                SET balance = balance - ?,
+                    energy_regen_level = energy_regen_level + 1
+                WHERE username = ?
+                """,
+                (price, username)
+            )
+
+        elif upgrade_type == "experience_bonus":
+            connection.execute(
+                """
+                UPDATE players
+                SET balance = balance - ?,
+                    experience_bonus_level = experience_bonus_level + 1
+                WHERE username = ?
+                """,
+                (price, username)
+            )
+
+        connection.commit()
+
+        updated_player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        new_level = updated_player[level_fields[upgrade_type]]
+
+        return {
+            "message": "Улучшение куплено!",
+            "upgrade": upgrade_type,
+            "level": new_level,
+            "paid": price,
+            "player": dict(updated_player)
+        }
+
+    finally:
+        connection.close()
+
+
+
 @app.post("/player/{username}/work")
 async def work(
     username: str,
     x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
 ):
-    telegram_id = verify_telegram_init_data(x_telegram_init_data)
-
-    if username != telegram_id:
-        raise HTTPException(status_code=403, detail="Нельзя выполнять действия от имени другого игрока")
+    check_player_access(username, x_telegram_init_data)
 
     connection = get_connection()
 
@@ -354,12 +658,9 @@ async def work(
         if player["energy"] < 10:
             raise HTTPException(status_code=400, detail="Недостаточно энергии")
 
-        new_experience = player["experience"] + 10
-        new_level = player["level"]
-
-        if new_experience >= 100:
-            new_experience -= 100
-            new_level += 1
+        new_experience, new_level, gained_experience = add_experience(
+            player, 10
+        )
 
         connection.execute(
             """
@@ -379,7 +680,10 @@ async def work(
             (username,)
         ).fetchone()
 
-        return dict(updated_player)
+        return {
+            **dict(updated_player),
+            "gained_experience": gained_experience
+        }
 
     finally:
         connection.close()
@@ -390,10 +694,7 @@ async def finish_farm(
     username: str,
     x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
 ):
-    telegram_id = verify_telegram_init_data(x_telegram_init_data)
-
-    if username != telegram_id:
-        raise HTTPException(status_code=403, detail="Нельзя выполнять действия от имени другого игрока")
+    check_player_access(username, x_telegram_init_data)
 
     connection = get_connection()
 
@@ -440,12 +741,9 @@ async def finish_farm(
                     detail="Ферма пока отдыхает. Подожди 5 минут!"
                 )
 
-        new_experience = player["experience"] + 20
-        new_level = player["level"]
-
-        if new_experience >= 100:
-            new_experience -= 100
-            new_level += 1
+        new_experience, new_level, gained_experience = add_experience(
+            player, 20
+        )
 
         connection.execute(
             """
@@ -476,7 +774,10 @@ async def finish_farm(
             (username,)
         ).fetchone()
 
-        return dict(updated_player)
+        return {
+            **dict(updated_player),
+            "gained_experience": gained_experience
+        }
 
     finally:
         connection.close()
@@ -487,10 +788,7 @@ async def rest(
     username: str,
     x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
 ):
-    telegram_id = verify_telegram_init_data(x_telegram_init_data)
-
-    if username != telegram_id:
-        raise HTTPException(status_code=403, detail="Нельзя изменять энергию чужого игрока")
+    check_player_access(username, x_telegram_init_data)
 
     connection = get_connection()
 
@@ -503,23 +801,27 @@ async def rest(
         if player is None:
             raise HTTPException(status_code=404, detail="Игрок не найден")
 
+        max_energy = player["max_energy"] or 100
+
         if connection.is_postgres:
             connection.execute(
                 """
                 UPDATE players
-                SET energy = LEAST(energy + 10, 100)
+                SET energy = LEAST(energy + 10, ?),
+                    last_energy_update = ?
                 WHERE username = ?
                 """,
-                (username,)
+                (max_energy, datetime.now(timezone.utc).isoformat(), username)
             )
         else:
             connection.execute(
                 """
                 UPDATE players
-                SET energy = MIN(energy + 10, 100)
+                SET energy = MIN(energy + 10, ?),
+                    last_energy_update = ?
                 WHERE username = ?
                 """,
-                (username,)
+                (max_energy, datetime.now(timezone.utc).isoformat(), username)
             )
 
         connection.commit()
@@ -540,10 +842,7 @@ async def finish_mine(
     username: str,
     x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
 ):
-    telegram_id = verify_telegram_init_data(x_telegram_init_data)
-
-    if username != telegram_id:
-        raise HTTPException(status_code=403, detail="Нельзя выполнять действия от имени другого игрока")
+    check_player_access(username, x_telegram_init_data)
 
     connection = get_connection()
 
@@ -586,17 +885,15 @@ async def finish_mine(
         mined_ore += 1
 
         reward = 0
+        gained_experience = 0
 
         if mined_ore >= 10:
             mined_ore = 0
             reward = 200
 
-            new_experience = player["experience"] + 15
-            new_level = player["level"]
-
-            if new_experience >= 100:
-                new_experience -= 100
-                new_level += 1
+            new_experience, new_level, gained_experience = add_experience(
+                player, 15
+            )
 
             connection.execute(
                 """
@@ -610,15 +907,15 @@ async def finish_mine(
                 (new_experience, new_level, username)
             )
 
-            connection.execute(
-                """
-                INSERT INTO mine_progress (username, mined_ore)
-                VALUES (?, ?)
-                ON CONFLICT (username)
-                DO UPDATE SET mined_ore = EXCLUDED.mined_ore
-                """,
-                (username, mined_ore)
-            )
+        connection.execute(
+            """
+            INSERT INTO mine_progress (username, mined_ore)
+            VALUES (?, ?)
+            ON CONFLICT (username)
+            DO UPDATE SET mined_ore = EXCLUDED.mined_ore
+            """,
+            (username, mined_ore)
+        )
 
         connection.commit()
 
@@ -630,7 +927,8 @@ async def finish_mine(
         return {
             "player": dict(updated_player),
             "mined_ore": mined_ore,
-            "reward": reward
+            "reward": reward,
+            "gained_experience": gained_experience
         }
 
     finally:
