@@ -1,6 +1,8 @@
 from fastapi import FastAPI, HTTPException
 from datetime import datetime, timezone
 from database import init_db, get_connection
+from pathlib import Path
+from fastapi.responses import FileResponse
 
 app = FastAPI(title="Бот Фармилка")
 def restore_energy(player, connection):
@@ -54,10 +56,8 @@ async def startup():
 
 @app.get("/")
 async def home():
-    return {
-        "message": "Добро пожаловать в Бот Фармилка!",
-        "status": "server is running"
-    }
+    frontend_file = Path(__file__).resolve().parents[2] / "frontend" / "index.html"
+    return FileResponse(frontend_file)
 
 
 @app.get("/health")
