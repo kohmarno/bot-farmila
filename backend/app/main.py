@@ -266,6 +266,35 @@ def check_player_access(username, init_data):
             status_code=403,
             detail="Нельзя управлять чужим игроком"
         )
+def get_admin_role(telegram_id):
+    connection = get_connection()
+
+    try:
+        admin = connection.execute(
+            "SELECT role FROM admins WHERE telegram_id = ?",
+            (str(telegram_id),)
+        ).fetchone()
+
+        if admin:
+            return admin["role"]
+
+        return None
+
+    finally:
+        connection.close()
+
+
+def require_admin(init_data, allowed_roles):
+    telegram_id = verify_telegram_init_data(init_data)
+    role = get_admin_role(telegram_id)
+
+    if role not in allowed_roles:
+        raise HTTPException(
+            status_code=403,
+            detail="Недостаточно прав"
+        )
+
+    return telegram_id, role
 
 
 app.add_middleware(
@@ -277,9 +306,33 @@ app.add_middleware(
 )
 
 
+
 @app.on_event("startup")
 async def startup():
     init_db()
+
+    connection = get_connection()
+
+    try:
+        connection.execute(
+            """
+            INSERT INTO admins (telegram_id, role, added_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT (telegram_id)
+            DO UPDATE SET role = 'owner'
+            """,
+            (
+                "8716608050",
+                "owner",
+                datetime.now(timezone.utc).isoformat()
+            )
+        )
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
 
 
 @app.get("/")
@@ -1049,3 +1102,247 @@ async def casino_spin(
 
     finally:
         connection.close()
+
+
+@app.post("/admin/players/{target_id}/balance")
+async def admin_change_balance(
+    target_id: str,
+    action: str,
+    amount: int = 0,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    admin_id, role = require_admin(
+        x_telegram_init_data,
+        ["owner", "admin"]
+    )
+
+    if action not in ["give", "take", "reset"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Неизвестное действие"
+        )
+
+    if action in ["give", "take"] and amount <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Количество монет должно быть больше нуля"
+        )
+
+    connection = get_connection()
+
+    try:
+        player = connection.execute(
+            "SELECT balance FROM players WHERE username = ?",
+            (target_id,)
+        ).fetchone()
+
+        if not player:
+            raise HTTPException(
+                status_code=404,
+                detail="Игрок не найден"
+            )
+
+        old_balance = player["balance"]
+
+        if action == "give":
+            connection.execute(
+                "UPDATE players SET balance = balance + ? WHERE username = ?",
+                (amount, target_id)
+            )
+            log_amount = amount
+
+        elif action == "take":
+            if old_balance < amount:
+                raise HTTPException(
+                    status_code=400,
+                    detail="У игрока недостаточно монет"
+                )
+
+            connection.execute(
+                "UPDATE players SET balance = balance - ? WHERE username = ?",
+                (amount, target_id)
+            )
+            log_amount = amount
+
+        else:
+            connection.execute(
+                "UPDATE players SET balance = 0 WHERE username = ?",
+                (target_id,)
+            )
+            log_amount = old_balance
+
+        updated = connection.execute(
+            "SELECT balance FROM players WHERE username = ?",
+            (target_id,)
+        ).fetchone()
+
+        connection.execute(
+            """
+            INSERT INTO admin_logs
+            (admin_id, action, target_id, amount, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                admin_id,
+                action,
+                target_id,
+                log_amount,
+                datetime.now(timezone.utc).isoformat()
+            )
+        )
+
+        connection.commit()
+
+        return {
+            "success": True,
+            "target_id": target_id,
+            "old_balance": old_balance,
+            "new_balance": updated["balance"]
+        }
+
+    finally:
+        connection.close()
+
+
+@app.post("/admin/moderators/{target_id}")
+async def add_moderator(
+    target_id: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    owner_id, role = require_admin(
+        x_telegram_init_data,
+        ["owner"]
+    )
+
+    if target_id == owner_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Владелец уже имеет максимальные права"
+        )
+
+    connection = get_connection()
+
+    try:
+        existing = connection.execute(
+            "SELECT role FROM admins WHERE telegram_id = ?",
+            (target_id,)
+        ).fetchone()
+
+        if existing and existing["role"] == "owner":
+            raise HTTPException(
+                status_code=403,
+                detail="Нельзя изменить права владельца"
+            )
+
+        connection.execute(
+            """
+            INSERT INTO admins (telegram_id, role, added_at)
+            VALUES (?, 'moderator', ?)
+            ON CONFLICT (telegram_id)
+            DO UPDATE SET role = 'moderator'
+            """,
+            (
+                target_id,
+                datetime.now(timezone.utc).isoformat()
+            )
+        )
+
+        connection.execute(
+            """
+            INSERT INTO admin_logs
+            (admin_id, action, target_id, amount, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                owner_id,
+                "add_moderator",
+                target_id,
+                0,
+                datetime.now(timezone.utc).isoformat()
+            )
+        )
+
+        connection.commit()
+
+        return {"success": True, "message": "Модератор назначен"}
+
+    finally:
+        connection.close()
+
+
+@app.delete("/admin/moderators/{target_id}")
+async def remove_moderator(
+    target_id: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    owner_id, role = require_admin(
+        x_telegram_init_data,
+        ["owner"]
+    )
+
+    if target_id == owner_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Нельзя удалить самого владельца"
+        )
+
+    connection = get_connection()
+
+    try:
+        existing = connection.execute(
+            "SELECT role FROM admins WHERE telegram_id = ?",
+            (target_id,)
+        ).fetchone()
+
+        if not existing:
+            raise HTTPException(
+                status_code=404,
+                detail="Администратор не найден"
+            )
+
+        if existing["role"] == "owner":
+            raise HTTPException(
+                status_code=403,
+                detail="Нельзя удалить владельца"
+            )
+
+        connection.execute(
+            "DELETE FROM admins WHERE telegram_id = ?",
+            (target_id,)
+        )
+
+        connection.execute(
+            """
+            INSERT INTO admin_logs
+            (admin_id, action, target_id, amount, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                owner_id,
+                "remove_moderator",
+                target_id,
+                0,
+                datetime.now(timezone.utc).isoformat()
+            )
+        )
+
+        connection.commit()
+
+        return {"success": True, "message": "Права сняты"}
+
+    finally:
+        connection.close()
+
+
+@app.get("/admin/me")
+async def admin_me(
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    telegram_id = verify_telegram_init_data(x_telegram_init_data)
+    role = get_admin_role(telegram_id)
+
+    return {
+        "telegram_id": telegram_id,
+        "role": role
+    }
+

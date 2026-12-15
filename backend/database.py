@@ -47,8 +47,10 @@ def init_db():
 
     if is_postgres:
         id_column = "BIGSERIAL PRIMARY KEY"
+        log_id_column = "BIGSERIAL PRIMARY KEY"
     else:
         id_column = "INTEGER PRIMARY KEY AUTOINCREMENT"
+        log_id_column = "INTEGER PRIMARY KEY AUTOINCREMENT"
 
     connection.execute(f"""
         CREATE TABLE IF NOT EXISTS players (
@@ -63,6 +65,7 @@ def init_db():
             energy_regen_level INTEGER DEFAULT 0,
             experience_bonus_level INTEGER DEFAULT 0,
             last_energy_update TEXT,
+            last_health_update TEXT,
             level INTEGER DEFAULT 1,
             experience INTEGER DEFAULT 0,
             current_district TEXT DEFAULT 'Северный район',
@@ -114,6 +117,25 @@ def init_db():
         CREATE TABLE IF NOT EXISTS mine_progress (
             username TEXT PRIMARY KEY,
             mined_ore INTEGER DEFAULT 0
+        )
+    """)
+
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS admins (
+            telegram_id TEXT PRIMARY KEY,
+            role TEXT NOT NULL DEFAULT 'moderator',
+            added_at TEXT NOT NULL
+        )
+    """)
+
+    connection.execute(f"""
+        CREATE TABLE IF NOT EXISTS admin_logs (
+            id {log_id_column},
+            admin_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            amount INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
         )
     """)
 

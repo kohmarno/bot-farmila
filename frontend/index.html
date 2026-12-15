@@ -1131,7 +1131,173 @@ async function mineOre() {
 // ЗАГРУЗКА ИГРОКА
 
 loadPlayer();
+
+// АДМИН-ПАНЕЛЬ
+
+async function loadAdminPanel() {
+    try {
+        const response = await fetch(
+            `${API}/admin/me`,
+            { headers: authHeaders }
+        );
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+
+        if (!data.role) return;
+
+        document.getElementById("adminPanel").style.display = "block";
+
+        const roleNames = {
+            owner: "👑 Владелец",
+            admin: "🛡️ Администратор",
+            moderator: "🔰 Модератор"
+        };
+
+        document.getElementById("adminRole").textContent =
+            roleNames[data.role] || "Участник команды";
+
+        if (data.role === "owner") {
+            document.getElementById("ownerControls").style.display = "block";
+        }
+
+        if (data.role === "moderator") {
+            document.getElementById("adminPanel").querySelector("h3").style.display = "none";
+            document.getElementById("adminAmount").style.display = "none";
+            document.querySelectorAll("#adminPanel button").forEach(button => {
+                if (button.closest("#ownerControls") === null) {
+                    button.style.display = "none";
+                }
+            });
+        }
+
+    } catch (error) {
+        console.log("Админ-панель недоступна:", error);
+    }
+}
+
+
+async function adminBalance(action) {
+    const target = document.getElementById("adminTarget").value.trim();
+    const amount = document.getElementById("adminAmount").value;
+    const message = document.getElementById("adminMessage");
+
+    if (!target) {
+        message.textContent = "❌ Введи Telegram ID игрока";
+        return;
+    }
+
+    if (action !== "reset" && (!amount || Number(amount) <= 0)) {
+        message.textContent = "❌ Введи количество монет";
+        return;
+    }
+
+    try {
+        const response = await fetch(
+            `${API}/admin/players/${encodeURIComponent(target)}/balance?action=${action}&amount=${action === "reset" ? 0 : amount}`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Ошибка операции");
+        }
+
+        message.textContent =
+            `✅ Баланс изменён: ${data.old_balance} → ${data.new_balance}`;
+
+    } catch (error) {
+        message.textContent = "❌ " + error.message;
+    }
+}
+
+
+async function manageModerator(action) {
+    const target = document.getElementById("moderatorTarget").value.trim();
+    const message = document.getElementById("adminMessage");
+
+    if (!target) {
+        message.textContent = "❌ Введи Telegram ID";
+        return;
+    }
+
+    try {
+        const method = action === "add" ? "POST" : "DELETE";
+
+        const response = await fetch(
+            `${API}/admin/moderators/${encodeURIComponent(target)}`,
+            {
+                method: method,
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Ошибка операции");
+        }
+
+        message.textContent = "✅ " + data.message;
+
+    } catch (error) {
+        message.textContent = "❌ " + error.message;
+    }
+}
+
+loadAdminPanel();
+
 </script>
 
 </body>
+
+<div id="adminPanel" class="card" style="display:none; margin-top:25px;">
+    <h2>👑 Панель управления</h2>
+
+    <p id="adminRole"></p>
+
+    <h3>💰 Управление балансом</h3>
+
+    <input
+        id="adminTarget"
+        type="text"
+        placeholder="Telegram ID игрока"
+        style="padding:12px; width:90%; border-radius:10px;"
+    >
+
+    <input
+        id="adminAmount"
+        type="number"
+        placeholder="Количество монет"
+        style="padding:12px; width:90%; margin-top:10px; border-radius:10px;"
+    >
+
+    <div>
+        <button onclick="adminBalance('give')">➕ Выдать</button>
+        <button onclick="adminBalance('take')">➖ Забрать</button>
+        <button onclick="adminBalance('reset')">♻️ Обнулить</button>
+    </div>
+
+    <div id="ownerControls" style="display:none;">
+        <h3>🛡️ Модераторы</h3>
+
+        <input
+            id="moderatorTarget"
+            type="text"
+            placeholder="Telegram ID модератора"
+            style="padding:12px; width:90%; border-radius:10px;"
+        >
+
+        <button onclick="manageModerator('add')">➕ Назначить</button>
+        <button onclick="manageModerator('remove')">❌ Снять права</button>
+    </div>
+
+    <p id="adminMessage"></p>
+</div>
+
 </html>
