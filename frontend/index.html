@@ -116,6 +116,21 @@
        
 </div>
 <button id="jobsButton" onclick="openJobs()">💼 Работы</button>
+<button id="cityButton" onclick="openCity()">🗺️ Город</button>
+
+<div id="city" style="display: none; margin-top: 20px;">
+    <h2>🏙️ Карта города</h2>
+    <p>Выбери район, в который хочешь отправиться.</p>
+
+    <button onclick="travelTo('Северный район')">🟢 Северный район</button>
+<button onclick="travelTo('Западный район')">🔵 Западный район</button>
+<button onclick="travelTo('Восточный район')">🟠 Восточный район</button>
+<button onclick="travelTo('Южный район')">🟣 Южный район</button>
+
+    <p id="currentDistrict">📍 Ты находишься: Северный район</p>
+
+    <button onclick="closeCity()">🚪 Назад</button>
+</div>
 
 <div id="jobs" style="display: none; margin-top: 20px;">
     <h2>💼 Работы</h2>
@@ -256,7 +271,29 @@ document.querySelectorAll(".stat")[4].textContent =
         }
 
         loadPlayer();
-        
+function openCity() {
+    document.getElementById("playerStats").style.display = "none";
+    document.getElementById("jobsButton").style.display = "none";
+    document.getElementById("cityButton").style.display = "none";
+    document.getElementById("city").style.display = "block";
+}
+
+function closeCity() {
+    document.getElementById("city").style.display = "none";
+    document.getElementById("playerStats").style.display = "block";
+    document.getElementById("jobsButton").style.display = "inline-block";
+    document.getElementById("cityButton").style.display = "inline-block";
+}
+let currentDistrict = "Северный район";
+
+function travelTo(district) {
+    currentDistrict = district;
+
+    document.getElementById("currentDistrict").textContent =
+        "📍 Ты находишься: " + currentDistrict;
+
+    alert("🚕 Ты прибыл в район: " + currentDistrict);
+}
 function openJobs() {
     document.getElementById("playerStats").style.display = "none";
     document.getElementById("jobsButton").style.display = "none";
