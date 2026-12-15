@@ -1,195 +1,163 @@
-
-import os
 import sqlite3
+from pathlib import Path
 
-import psycopg
-from psycopg.rows import dict_row
-
-
-class DatabaseConnection:
-    def __init__(self, connection, is_postgres):
-        self.connection = connection
-        self.is_postgres = is_postgres
-
-    def execute(self, query, params=()):
-        if self.is_postgres:
-            query = query.replace("?", "%s")
-        return self.connection.execute(query, params)
-
-    def commit(self):
-        self.connection.commit()
-
-    def close(self):
-        self.connection.close()
+DB_PATH = Path(__file__).parent / "data" / "farmila.db"
 
 
 def get_connection():
-    database_url = os.getenv("DATABASE_URL")
-
-    if database_url:
-        database_url = database_url.replace(
-            "postgres://", "postgresql://", 1
-        )
-        connection = psycopg.connect(
-            database_url,
-            row_factory=dict_row
-        )
-        return DatabaseConnection(connection, True)
-
-    connection = sqlite3.connect("game.db")
-    connection.row_factory = sqlite3.Row
-    return DatabaseConnection(connection, False)
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(DB_PATH, timeout=15)
+    db.row_factory = sqlite3.Row
+    return db
 
 
 def init_db():
-    connection = get_connection()
-    is_postgres = connection.is_postgres
+    with get_connection() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS groups (
+            chat_id INTEGER PRIMARY KEY,
+            welcome TEXT NOT NULL DEFAULT '',
+            goodbye TEXT NOT NULL DEFAULT '',
+            anti_spam INTEGER NOT NULL DEFAULT 1,
+            anti_links INTEGER NOT NULL DEFAULT 0
+        );
 
-    if is_postgres:
-        id_column = "BIGSERIAL PRIMARY KEY"
-        log_id_column = "BIGSERIAL PRIMARY KEY"
-        ban_id_column = "BIGSERIAL PRIMARY KEY"
-    else:
-        id_column = "INTEGER PRIMARY KEY AUTOINCREMENT"
-        log_id_column = "INTEGER PRIMARY KEY AUTOINCREMENT"
-        ban_id_column = "INTEGER PRIMARY KEY AUTOINCREMENT"
+        CREATE TABLE IF NOT EXISTS warnings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            admin_id INTEGER NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
 
-    connection.execute(f"""
-        CREATE TABLE IF NOT EXISTS players (
-            id {id_column},
-            username TEXT UNIQUE NOT NULL,
-            balance INTEGER DEFAULT 10000,
-            health INTEGER DEFAULT 100,
-            energy INTEGER DEFAULT 100,
-            max_health INTEGER DEFAULT 100,
-            max_energy INTEGER DEFAULT 100,
-            health_regen_level INTEGER DEFAULT 0,
-            energy_regen_level INTEGER DEFAULT 0,
-            experience_bonus_level INTEGER DEFAULT 0,
-            last_energy_update TEXT,
-            last_health_update TEXT,
-            level INTEGER DEFAULT 1,
-            experience INTEGER DEFAULT 0,
-            current_district TEXT DEFAULT 'Северный район',
-            travel_destination TEXT,
-            travel_arrives_at TEXT
-        )
-    """)
+        CREATE TABLE IF NOT EXISTS user_stats (
+            chat_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            username TEXT NOT NULL DEFAULT '',
+            full_name TEXT NOT NULL DEFAULT '',
+            messages INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (chat_id, user_id)
+        );
 
-    new_columns = {
-        "last_energy_update": "TEXT",
-        "last_health_update": "TEXT",
-        "current_district": "TEXT DEFAULT 'Северный район'",
-        "travel_destination": "TEXT",
-        "travel_arrives_at": "TEXT",
-        "max_health": "INTEGER DEFAULT 100",
-        "max_energy": "INTEGER DEFAULT 100",
-        "health_regen_level": "INTEGER DEFAULT 0",
-        "energy_regen_level": "INTEGER DEFAULT 0",
-        "experience_bonus_level": "INTEGER DEFAULT 0"
-    }
-
-    if is_postgres:
-        for column, column_type in new_columns.items():
-            connection.execute(
-                f"ALTER TABLE players ADD COLUMN IF NOT EXISTS {column} {column_type}"
-            )
-    else:
-        columns = [
-            row["name"]
-            for row in connection.execute(
-                "PRAGMA table_info(players)"
-            ).fetchall()
-        ]
-
-        for column, column_type in new_columns.items():
-            if column not in columns:
-                connection.execute(
-                    f"ALTER TABLE players ADD COLUMN {column} {column_type}"
-                )
-
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS farm_completions (
-            username TEXT PRIMARY KEY,
-            completed_at TEXT NOT NULL
-        )
-    """)
-
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS mine_progress (
-            username TEXT PRIMARY KEY,
-            mined_ore INTEGER DEFAULT 0
-        )
-    """)
-
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS admins (
-            telegram_id TEXT PRIMARY KEY,
-            role TEXT NOT NULL DEFAULT 'moderator',
-            added_at TEXT NOT NULL
-        )
-    """)
-
-    connection.execute(f"""
-        CREATE TABLE IF NOT EXISTS admin_logs (
-            id {log_id_column},
-            admin_id TEXT NOT NULL,
-            action TEXT NOT NULL,
-            target_id TEXT NOT NULL,
-            amount INTEGER DEFAULT 0,
-            created_at TEXT NOT NULL
-        )
-    """)
-
-    connection.execute(f"""
-        CREATE TABLE IF NOT EXISTS banned_players (
-            id {ban_id_column},
-            username TEXT NOT NULL,
-            reason TEXT NOT NULL,
-            banned_by TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            expires_at TEXT,
-            unbanned_by TEXT,
-            unbanned_at TEXT
-        )
-    """)
-
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS taxi_jobs (
-            username TEXT PRIMARY KEY,
-            started_at TEXT NOT NULL,
-            reward INTEGER NOT NULL
-        )
-    """)
-
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS player_vehicles (
-            username TEXT NOT NULL,
-            vehicle_id TEXT NOT NULL,
-            purchased_at TEXT NOT NULL,
-            selected INTEGER DEFAULT 0,
-            PRIMARY KEY (username, vehicle_id)
-        )
-    """)
-
-    if is_postgres:
-        connection.execute("""
-            ALTER TABLE player_vehicles
-            ADD COLUMN IF NOT EXISTS selected INTEGER DEFAULT 0
+        CREATE TABLE IF NOT EXISTS filters (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            chat_id INTEGER NOT NULL,
+            word TEXT NOT NULL,
+            UNIQUE(chat_id, word)
+        );
         """)
-    else:
-        vehicle_columns = [
+
+        # Upgrade an older test database safely.
+        columns = {
             row["name"]
-            for row in connection.execute(
-                "PRAGMA table_info(player_vehicles)"
-            ).fetchall()
-        ]
+            for row in db.execute("PRAGMA table_info(user_stats)").fetchall()
+        }
+        if "username" not in columns:
+            db.execute("ALTER TABLE user_stats ADD COLUMN username TEXT NOT NULL DEFAULT ''")
+        if "full_name" not in columns:
+            db.execute("ALTER TABLE user_stats ADD COLUMN full_name TEXT NOT NULL DEFAULT ''")
 
-        if "selected" not in vehicle_columns:
-            connection.execute("""
-                ALTER TABLE player_vehicles
-                ADD COLUMN selected INTEGER DEFAULT 0
-            """)
 
-    connection.commit()
-    connection.close()
+def ensure_group(chat_id: int):
+    with get_connection() as db:
+        db.execute("INSERT OR IGNORE INTO groups (chat_id) VALUES (?)", (chat_id,))
+
+
+def get_group(chat_id: int):
+    ensure_group(chat_id)
+    with get_connection() as db:
+        return db.execute("SELECT * FROM groups WHERE chat_id = ?", (chat_id,)).fetchone()
+
+
+def set_group_value(chat_id: int, column: str, value):
+    allowed = {"welcome", "goodbye", "anti_spam", "anti_links"}
+    if column not in allowed:
+        raise ValueError("Unsupported setting")
+    ensure_group(chat_id)
+    with get_connection() as db:
+        db.execute(f"UPDATE groups SET {column} = ? WHERE chat_id = ?", (value, chat_id))
+
+
+def add_warning(chat_id: int, user_id: int, admin_id: int, reason: str):
+    with get_connection() as db:
+        db.execute(
+            "INSERT INTO warnings (chat_id, user_id, admin_id, reason) VALUES (?, ?, ?, ?)",
+            (chat_id, user_id, admin_id, reason)
+        )
+        return db.execute(
+            "SELECT COUNT(*) AS total FROM warnings WHERE chat_id = ? AND user_id = ?",
+            (chat_id, user_id)
+        ).fetchone()["total"]
+
+
+def get_warnings(chat_id: int, user_id: int):
+    with get_connection() as db:
+        return db.execute(
+            "SELECT id, reason, created_at FROM warnings WHERE chat_id = ? AND user_id = ? ORDER BY id DESC",
+            (chat_id, user_id)
+        ).fetchall()
+
+
+def clear_warnings(chat_id: int, user_id: int):
+    with get_connection() as db:
+        cur = db.execute(
+            "DELETE FROM warnings WHERE chat_id = ? AND user_id = ?",
+            (chat_id, user_id)
+        )
+        return cur.rowcount
+
+
+def add_filter(chat_id: int, word: str):
+    with get_connection() as db:
+        db.execute(
+            "INSERT OR IGNORE INTO filters (chat_id, word) VALUES (?, ?)",
+            (chat_id, word.lower())
+        )
+
+
+def remove_filter(chat_id: int, word: str):
+    with get_connection() as db:
+        cur = db.execute(
+            "DELETE FROM filters WHERE chat_id = ? AND word = ?",
+            (chat_id, word.lower())
+        )
+        return cur.rowcount
+
+
+def get_filters(chat_id: int):
+    with get_connection() as db:
+        return db.execute(
+            "SELECT word FROM filters WHERE chat_id = ? ORDER BY word",
+            (chat_id,)
+        ).fetchall()
+
+
+def count_message(chat_id: int, user_id: int, username: str, full_name: str):
+    with get_connection() as db:
+        db.execute("""
+            INSERT INTO user_stats (chat_id, user_id, username, full_name, messages)
+            VALUES (?, ?, ?, ?, 1)
+            ON CONFLICT(chat_id, user_id) DO UPDATE SET
+                username = excluded.username,
+                full_name = excluded.full_name,
+                messages = user_stats.messages + 1
+        """, (chat_id, user_id, username or "", full_name or ""))
+
+
+def get_stats(chat_id: int):
+    with get_connection() as db:
+        total = db.execute(
+            "SELECT COALESCE(SUM(messages), 0) AS total FROM user_stats WHERE chat_id = ?",
+            (chat_id,)
+        ).fetchone()["total"]
+        users = db.execute(
+            "SELECT COUNT(*) AS total FROM user_stats WHERE chat_id = ?",
+            (chat_id,)
+        ).fetchone()["total"]
+        top = db.execute("""
+            SELECT full_name, username, messages
+            FROM user_stats WHERE chat_id = ?
+            ORDER BY messages DESC LIMIT 10
+        """, (chat_id,)).fetchall()
+        return total, users, top
