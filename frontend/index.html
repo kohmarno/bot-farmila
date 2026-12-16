@@ -301,6 +301,42 @@
         <div class="stat" id="experienceStat">📈 Опыт: 10 / 100</div>
     </div>
 
+
+    <div class="stat" style="margin-top: 15px;">
+        <h2>🎁 Ежедневный бонус</h2>
+        <p>Получай от 100 до 500 монет каждый день!</p>
+        <button id="dailyBonusButton" onclick="claimDailyBonus()">
+            🎁 Забрать бонус
+        </button>
+        <div id="dailyBonusMessage" class="shop-message"></div>
+    </div>
+
+    <div class="stat" style="margin-top: 15px;">
+        <h2>💸 Перевод монет</h2>
+        <p>Отправь монеты другому игроку.</p>
+
+        <input
+            id="transferRecipient"
+            type="text"
+            placeholder="@username или ID игрока"
+        >
+
+        <input
+            id="transferAmount"
+            type="number"
+            min="1"
+            max="1000000"
+            placeholder="Количество монет"
+        >
+
+        <button id="transferButton" onclick="transferCoins()">
+            💸 Отправить монеты
+        </button>
+
+        <div id="transferMessage" class="shop-message"></div>
+    </div>
+
+
     <button id="jobsButton" onclick="openJobs()">💼 Работы</button>
     <button id="cityButton" onclick="openCity()">🗺️ Город</button>
 
@@ -637,6 +673,98 @@ if (vehicleShopButton) {
     } catch (error) {
         console.error(error);
         alert("Не удалось подключиться к серверу!");
+    }
+}
+
+async function claimDailyBonus() {
+    const button = document.getElementById("dailyBonusButton");
+    const message = document.getElementById("dailyBonusMessage");
+
+    button.disabled = true;
+    message.textContent = "Получаем бонус...";
+
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/daily`,
+            {
+                method: "POST",
+                headers: authHeaders
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Не удалось получить бонус");
+        }
+
+        message.textContent =
+            `🎉 +${data.reward} монет! Серия дней: ${data.streak}`;
+
+        await loadPlayer();
+
+    } catch (error) {
+        message.textContent = error.message;
+    } finally {
+        button.disabled = false;
+    }
+}
+async function transferCoins() {
+    const recipientInput = document.getElementById("transferRecipient");
+    const amountInput = document.getElementById("transferAmount");
+    const button = document.getElementById("transferButton");
+    const message = document.getElementById("transferMessage");
+
+    const recipient = recipientInput.value.trim();
+    const amount = Number(amountInput.value);
+
+    if (!recipient) {
+        message.textContent = "Укажи получателя!";
+        return;
+    }
+
+    if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) {
+        message.textContent = "Сумма должна быть от 1 до 1 000 000 монет!";
+        return;
+    }
+
+    button.disabled = true;
+    message.textContent = "Выполняем перевод...";
+
+    try {
+        const response = await fetch(
+            `${API}/player/${playerId}/transfer`,
+            {
+                method: "POST",
+                headers: {
+                    ...authHeaders,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    recipient: recipient,
+                    amount: amount
+                })
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Ошибка перевода");
+        }
+
+        message.textContent =
+            `✅ Отправлено ${data.amount} монет! Остаток: ${data.balance}`;
+
+        recipientInput.value = "";
+        amountInput.value = "";
+
+        await loadPlayer();
+
+    } catch (error) {
+        message.textContent = error.message;
+    } finally {
+        button.disabled = false;
     }
 }
 

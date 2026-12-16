@@ -1,10 +1,11 @@
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException, Header, Body
 from datetime import datetime, timezone, timedelta
 from database import init_db, get_connection
 from pathlib import Path
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
+import random
 import os
 import hmac
 import hashlib
@@ -149,7 +150,17 @@ def verify_telegram_init_data(init_data: str) -> str:
 
     user = json.loads(user_data)
     return str(user["id"])
+def get_telegram_user(init_data: str):
+    bot_token = os.getenv("BOT_TOKEN")
+    data = dict(parse_qsl(init_data, keep_blank_values=True))
+    user = json.loads(data["user"])
 
+    telegram_id = verify_telegram_init_data(init_data)
+
+    if str(user["id"]) != telegram_id:
+        raise HTTPException(status_code=403, detail="Ошибка Telegram ID")
+
+    return user
 
 def restore_energy(player, connection):
     now = datetime.now(timezone.utc)
@@ -480,12 +491,239 @@ async def create_player(
         connection.close()
 
 
+@app.post("/player/{username}/daily")
+async def claim_daily_bonus(
+    username: str,
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    connection = get_connection()
+
+    try:
+        # Блокируем запись игрока до завершения операции
+        if connection.is_postgres:
+            player = connection.execute(
+                """
+                SELECT balance, daily_last_claim, daily_streak
+                FROM players
+                WHERE username = ?
+                FOR UPDATE
+                """,
+                (username,)
+            ).fetchone()
+        else:
+            connection.execute("BEGIN IMMEDIATE")
+            player = connection.execute(
+                """
+                SELECT balance, daily_last_claim, daily_streak
+                FROM players
+                WHERE username = ?
+                """,
+                (username,)
+            ).fetchone()
+
+        if player is None:
+            raise HTTPException(status_code=404, detail="Игрок не найден")
+
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        today_text = today.isoformat()
+
+        last_claim = player["daily_last_claim"]
+
+        if last_claim and last_claim[:10] == today_text:
+            raise HTTPException(
+                status_code=400,
+                detail="Сегодня бонус уже получен. Возвращайся завтра!"
+            )
+
+        streak = player["daily_streak"] or 0
+
+        if last_claim:
+            last_date = datetime.fromisoformat(
+                last_claim.replace("Z", "+00:00")
+            ).date()
+
+            if (today - last_date).days == 1:
+                streak += 1
+            else:
+                streak = 1
+        else:
+            streak = 1
+
+        reward = random.randint(100, 500)
+
+        connection.execute(
+            """
+            UPDATE players
+            SET balance = balance + ?,
+                daily_last_claim = ?,
+                daily_streak = ?
+            WHERE username = ?
+            """,
+            (reward, now.isoformat(), streak, username)
+        )
+
+        connection.commit()
+
+        return {
+            "success": True,
+            "reward": reward,
+            "balance": player["balance"] + reward,
+            "streak": streak,
+            "message": f"Ты получил ежедневный бонус: {reward} монет!"
+        }
+
+    except Exception:
+        connection.connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+
+@app.post("/player/{username}/transfer")
+async def transfer_coins(
+    username: str,
+    recipient: str = Body(..., embed=True),
+    amount: int = Body(..., embed=True),
+    x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
+):
+    check_player_access(username, x_telegram_init_data)
+
+    if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1 or amount > 1_000_000:
+        raise HTTPException(
+            status_code=400,
+            detail="Перевод должен быть от 1 до 1 000 000 монет"
+        )
+
+    if not isinstance(recipient, str):
+        raise HTTPException(status_code=400, detail="Некорректный получатель")
+
+    recipient = recipient.strip().lstrip("@").lower()
+
+    if not recipient:
+        raise HTTPException(status_code=400, detail="Укажи получателя")
+
+    connection = get_connection()
+
+    try:
+        # Начинаем транзакцию и блокируем отправителя
+        if connection.is_postgres:
+            sender = connection.execute(
+                """
+                SELECT balance FROM players
+                WHERE username = ?
+                FOR UPDATE
+                """,
+                (username,)
+            ).fetchone()
+        else:
+            connection.execute("BEGIN IMMEDIATE")
+            sender = connection.execute(
+                "SELECT balance FROM players WHERE username = ?",
+                (username,)
+            ).fetchone()
+
+        if sender is None:
+            raise HTTPException(status_code=404, detail="Ваш игрок не найден")
+
+        if sender["balance"] < amount:
+            raise HTTPException(status_code=400, detail="Недостаточно монет")
+
+        if recipient.isdigit():
+            target = connection.execute(
+                "SELECT username FROM players WHERE username = ?",
+                (recipient,)
+            ).fetchone()
+        else:
+            target = connection.execute(
+                """
+                SELECT username FROM players
+                WHERE LOWER(telegram_username) = ?
+                """,
+                (recipient,)
+            ).fetchone()
+
+        if target is None:
+            raise HTTPException(status_code=404, detail="Игрок не найден")
+
+        target_id = target["username"]
+
+        if target_id == username:
+            raise HTTPException(
+                status_code=400,
+                detail="Нельзя переводить монеты самому себе"
+            )
+
+        debit = connection.execute(
+            """
+            UPDATE players
+            SET balance = balance - ?
+            WHERE username = ? AND balance >= ?
+            """,
+            (amount, username, amount)
+        )
+
+        if debit.rowcount != 1:
+            raise HTTPException(status_code=400, detail="Недостаточно монет")
+
+        credit = connection.execute(
+            "UPDATE players SET balance = balance + ? WHERE username = ?",
+            (amount, target_id)
+        )
+
+        if credit.rowcount != 1:
+            raise HTTPException(status_code=404, detail="Не удалось зачислить монеты")
+
+        updated_sender = connection.execute(
+            "SELECT balance FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        connection.execute(
+            """
+            INSERT INTO player_transfers
+            (sender, recipient, amount, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                username,
+                target_id,
+                amount,
+                datetime.now(timezone.utc).isoformat()
+            )
+        )
+
+        connection.commit()
+
+        return {
+            "success": True,
+            "amount": amount,
+            "balance": updated_sender["balance"],
+            "message": f"Перевод {amount} монет выполнен!"
+        }
+
+    except Exception:
+        connection.connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+
 @app.get("/player/{username}")
 async def get_player(
     username: str,
     x_telegram_init_data: str = Header(..., alias="X-Telegram-Init-Data")
 ):
     check_player_access(username, x_telegram_init_data)
+
+    telegram_user = get_telegram_user(x_telegram_init_data)
+    telegram_username = telegram_user.get("username")
 
     connection = get_connection()
 
@@ -502,10 +740,21 @@ async def get_player(
             )
             connection.commit()
 
-            player = connection.execute(
-                "SELECT * FROM players WHERE username = ?",
-                (username,)
-            ).fetchone()
+        if telegram_username:
+            connection.execute(
+                """
+                UPDATE players
+                SET telegram_username = ?
+                WHERE username = ?
+                """,
+                (telegram_username.lower(), username)
+            )
+            connection.commit()
+
+        player = connection.execute(
+            "SELECT * FROM players WHERE username = ?",
+            (username,)
+        ).fetchone()
 
         restore_energy(player, connection)
         restore_health(player, connection)

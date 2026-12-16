@@ -58,6 +58,9 @@ def init_db():
         CREATE TABLE IF NOT EXISTS players (
             id {id_column},
             username TEXT UNIQUE NOT NULL,
+            telegram_username TEXT,
+            daily_last_claim TEXT,
+            daily_streak INTEGER DEFAULT 0,
             balance INTEGER DEFAULT 10000,
             health INTEGER DEFAULT 100,
             energy INTEGER DEFAULT 100,
@@ -79,6 +82,9 @@ def init_db():
     new_columns = {
         "last_energy_update": "TEXT",
         "last_health_update": "TEXT",
+        "telegram_username": "TEXT",
+        "daily_last_claim": "TEXT",
+        "daily_streak": "INTEGER DEFAULT 0",
         "current_district": "TEXT DEFAULT 'Северный район'",
         "travel_destination": "TEXT",
         "travel_arrives_at": "TEXT",
@@ -112,6 +118,15 @@ def init_db():
         CREATE TABLE IF NOT EXISTS farm_completions (
             username TEXT PRIMARY KEY,
             completed_at TEXT NOT NULL
+        )
+    """)
+    connection.execute(f"""
+        CREATE TABLE IF NOT EXISTS player_transfers (
+            id {log_id_column},
+            sender TEXT NOT NULL,
+            recipient TEXT NOT NULL,
+            amount BIGINT NOT NULL,
+            created_at TEXT NOT NULL
         )
     """)
 
