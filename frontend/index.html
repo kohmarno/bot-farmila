@@ -157,7 +157,7 @@
         async function loadPlayer() {
             try {
                 const response = await fetch(
-                    "http://127.0.0.1:8000/player/TestPlayer"
+                    "https://bot-farmila-production.up.railway.app/player/TestPlayer"
                 );
 
                 const player = await response.json();
@@ -209,7 +209,7 @@ document.querySelectorAll(".stat")[4].textContent =
         async function work() {
             try {
                 const response = await fetch(
-                    "http://127.0.0.1:8000/player/TestPlayer/work",
+                    "https://bot-farmila-production.up.railway.app/player/TestPlayer/work",
                     {
                         method: "POST"
                     }
@@ -273,7 +273,7 @@ let minedOre = 0;
 async function mineOre() {
     try {
         const response = await fetch(
-            "http://127.0.0.1:8000/player/TestPlayer/mine",
+            "https://bot-farmila-production.up.railway.app/player/TestPlayer/mine",
             { method: "POST" }
         );
 
@@ -358,7 +358,7 @@ function startFarm() {
 
                 try {
                     const response = await fetch(
-                        "http://127.0.0.1:8000/player/TestPlayer/farm",
+                        "https://bot-farmila-production.up.railway.app/player/TestPlayer/farm",
                         { method: "POST" }
                     );
 
