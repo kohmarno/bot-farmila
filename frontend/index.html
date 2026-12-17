@@ -2,10 +2,85 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://telegram.org/js/telegram-web-app.js">
+
+// ===== НОВАЯ НАВИГАЦИЯ FARMILA =====
+const citySubScreens = ["city", "jobs", "farm", "mine", "upgradeShop", "vehicleShop", "casino"];
+function hideCityScreens() {
+    citySubScreens.forEach(id => {
+        const element = document.getElementById(id);
+        if (element) element.style.display = "none";
+    });
+}
+function setActiveNav(tab) {
+    ["Home", "City", "Inventory", "Settings"].forEach(name => {
+        const button = document.getElementById("nav" + name);
+        if (button) button.classList.toggle("active", name.toLowerCase() === tab);
+    });
+}
+function switchTab(tab) {
+    hideCityScreens();
+    document.getElementById("playerStats").style.display = tab === "home" ? "block" : "none";
+    document.getElementById("dailyBonusPanel").style.display = tab === "home" ? "block" : "none";
+    document.getElementById("transferPanel").style.display = tab === "home" ? "block" : "none";
+    document.getElementById("cityHub").style.display = tab === "city" ? "grid" : "none";
+    document.getElementById("inventoryScreen").style.display = tab === "inventory" ? "block" : "none";
+    document.getElementById("settingsScreen").style.display = tab === "settings" ? "block" : "none";
+    setActiveNav(tab);
+    if (tab === "home") loadPlayer();
+}
+function openCity() {
+    hideCityScreens();
+    document.getElementById("cityHub").style.display = "none";
+    document.getElementById("city").style.display = "block";
+    setActiveNav("city");
+    loadPlayer();
+}
+function closeCity() {
+    hideCityScreens();
+    document.getElementById("cityHub").style.display = "grid";
+    setActiveNav("city");
+}
+function openJobs() {
+    hideCityScreens();
+    document.getElementById("cityHub").style.display = "none";
+    document.getElementById("jobs").style.display = "block";
+    setActiveNav("city");
+}
+function closeJobs() {
+    hideCityScreens();
+    document.getElementById("cityHub").style.display = "grid";
+    setActiveNav("city");
+}
+// Возврат из вложенных городских экранов ведёт на предыдущий раздел города.
+function closeFarm() {
+    document.getElementById("farm").style.display = "none";
+    document.getElementById("jobs").style.display = "block";
+}
+function closeMine() {
+    document.getElementById("mine").style.display = "none";
+    document.getElementById("jobs").style.display = "block";
+}
+function closeUpgradeShop() {
+    document.getElementById("upgradeShop").style.display = "none";
+    document.getElementById("city").style.display = "block";
+    loadPlayer();
+}
+function closeVehicleShop() {
+    document.getElementById("vehicleShop").style.display = "none";
+    document.getElementById("city").style.display = "block";
+    loadPlayer();
+}
+function closeCasino() {
+    document.getElementById("casino").style.display = "none";
+    document.getElementById("city").style.display = "block";
+    loadPlayer();
+}
+
+</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Бот Фармилка</title>
+    <title>Farmila</title>
 
 <style>
     * { box-sizing: border-box; }
@@ -276,13 +351,88 @@
         font-size: 13px;
         margin-top: 12px;
     }
+
+
+/* ===== FARMILA COMPACT GAME INTERFACE ===== */
+:root { color-scheme: dark; --bg:#101820; --panel:#1b2933; --panel2:#243640; --line:#344a55; --accent:#80d6a0; --gold:#f3c96b; --muted:#9db0b9; }
+html { min-height:100%; background:var(--bg); }
+body { margin:0; padding:12px 12px 104px; min-height:100vh; background:radial-gradient(ellipse at 50% -15%,#294b48 0%,#17262d 45%,#101820 78%); color:#edf4f2; font-family:Arial,sans-serif; text-align:left; }
+.card { width:100%; max-width:560px; margin:0 auto; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; }
+.game-header { display:flex; align-items:center; gap:12px; padding:13px; margin:0 0 14px; border:1px solid var(--line); border-radius:18px; background:linear-gradient(145deg,#243640,#19272f); box-shadow:0 8px 24px #0004; }
+.avatar-box { flex:0 0 76px; width:76px; height:88px; display:flex; align-items:center; justify-content:center; border-radius:15px; background:linear-gradient(160deg,#38564f,#233b3b); border:1px solid #52736a; }
+.avatar-box svg { width:62px; height:78px; }
+.player-overview { min-width:0; flex:1; }
+.player-name { font-size:15px; font-weight:800; overflow-wrap:anywhere; margin-bottom:5px; }
+.player-level { color:var(--muted); font-size:12px; margin-bottom:7px; }
+.player-balance { color:var(--gold); font-weight:800; font-size:17px; }
+.vital { margin-top:9px; }
+.vital-label { display:flex; justify-content:space-between; gap:8px; margin-bottom:4px; color:#dce7e3; font-size:11px; }
+.vital-track { height:7px; overflow:hidden; border-radius:20px; background:#0d171c; border:1px solid #3b5059; }
+.vital-fill { height:100%; width:100%; border-radius:20px; transition:width .25s ease; }
+.health-fill { background:linear-gradient(90deg,#d65c68,#f18b82); }
+.energy-fill { background:linear-gradient(90deg,#d49a3d,#f2d16e); }
+#playerStats { display:none; }
+#playerStats h2 { display:none; }
+#balanceStat,#healthStat,#energy,#levelStat,#experienceStat { display:none; }
+#dailyBonusPanel,#transferPanel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px; margin:12px 0; box-shadow:0 5px 16px #0002; font-size:14px; }
+#dailyBonusPanel h2,#transferPanel h2 { font-size:16px; margin:0 0 7px; color:#eaf4ef; }
+#dailyBonusPanel p,#transferPanel p { color:var(--muted); margin:5px 0 10px; font-size:13px; }
+#dailyBonusPanel button,#transferPanel button { width:100%; margin:7px 0 2px; }
+#transferPanel input { display:block; width:100%; margin:8px 0; padding:12px; border-radius:10px; border:1px solid var(--line); background:#101c23; color:#fff; font-size:14px; }
+#jobsButton,#cityButton { display:none !important; }
+#cityHub { display:none; gap:10px; }
+.hub-tile { width:100%; min-height:84px; margin:0; padding:17px; display:flex; align-items:center; justify-content:flex-start; gap:13px; text-align:left; background:var(--panel); border:1px solid var(--line); border-radius:15px; box-shadow:none; text-shadow:none; }
+.hub-icon { font-size:28px; }
+.hub-copy strong { display:block; font-size:15px; }
+.hub-copy small { display:block; margin-top:4px; color:var(--muted); font-size:12px; font-weight:400; }
+.screen-panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px; margin:10px 0; }
+.screen-panel h2 { margin-top:3px; font-size:19px; color:#f1f5f2; }
+#city,#jobs,#farm,#mine,#upgradeShop,#vehicleShop,#casino { text-align:left; }
+#city button,#jobs button,#farm button,#mine button,#vehicleShop button,#upgradeShop button { max-width:100%; }
+#inventoryScreen,#settingsScreen { display:none; min-height:240px; padding:22px 16px; border-radius:16px; border:1px solid var(--line); background:var(--panel); text-align:center; }
+#inventoryScreen h2,#settingsScreen h2 { color:#edf4f2; font-size:20px; }
+.placeholder-note { color:var(--muted); font-size:13px; line-height:1.5; }
+.bottom-nav { position:fixed; z-index:999; left:0; right:0; bottom:0; display:grid; grid-template-columns:repeat(4,1fr); gap:5px; padding:8px 9px calc(8px + env(safe-area-inset-bottom)); background:#111c22f2; border-top:1px solid #344750; backdrop-filter:blur(16px); }
+.nav-button { min-width:0; margin:0; padding:8px 3px 7px; border:1px solid transparent; border-radius:12px; background:transparent; color:#aab9bd; box-shadow:none; text-shadow:none; font-size:11px; font-weight:700; display:flex; flex-direction:column; align-items:center; gap:4px; }
+.nav-button .nav-icon { font-size:21px; line-height:1; }
+.nav-button.active { color:#a9efc2; background:#244238; border-color:#3c6656; box-shadow:none; }
+button { border:1px solid #5b9275; border-radius:11px; background:linear-gradient(180deg,#3b8061,#286348); box-shadow:0 3px 0 #173f32; text-shadow:none; padding:11px 15px; font-size:14px; }
+button:hover { background:linear-gradient(180deg,#46916f,#317455); transform:none; }
+button:active { transform:translateY(1px); box-shadow:0 1px 0 #173f32; }
+button:disabled { background:#48545a; border-color:#58656b; box-shadow:none; }
+h1 { display:none; }
+h2 { color:#eaf4ef; }
+.stat,#travelInfo { background:var(--panel2); border:1px solid var(--line); border-radius:12px; box-shadow:none; padding:12px; font-size:14px; }
+.shop-scene { border-width:2px; }
+.shop-item { box-shadow:none; }
+#adminPanel { max-width:560px; margin:18px auto 0 !important; padding:16px; border:1px solid var(--line); border-radius:16px; background:var(--panel); box-shadow:none; }
+@media (max-width:380px) { .avatar-box{flex-basis:64px;width:64px;height:78px}.avatar-box svg{width:54px;height:68px}.game-header{gap:9px;padding:10px}.player-balance{font-size:15px} }
+
 </style>
 </head>
 
 <body>
 
 <div class="card">
-    <h1>🌾 Бот Фармилка</h1>
+    <header class="game-header">
+        <div class="avatar-box" aria-label="Персонаж игрока">
+            <svg viewBox="0 0 80 100" role="img" aria-label="Персонаж Farmila">
+                <circle cx="40" cy="19" r="13" fill="#f0c7a2" stroke="#17252b" stroke-width="3"/>
+                <path d="M29 17 Q40 3 52 16" fill="none" stroke="#26343a" stroke-width="5" stroke-linecap="round"/>
+                <circle cx="35" cy="20" r="1.8" fill="#26343a"/><circle cx="45" cy="20" r="1.8" fill="#26343a"/>
+                <path d="M35 26 Q40 30 45 26" fill="none" stroke="#9b5b51" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M40 33 L40 67 M40 42 L23 57 M40 42 L57 57 M40 67 L27 91 M40 67 L53 91" fill="none" stroke="#e8eee9" stroke-width="6" stroke-linecap="round"/>
+                <path d="M32 37 L48 37" stroke="#80d6a0" stroke-width="7" stroke-linecap="round"/>
+            </svg>
+        </div>
+        <div class="player-overview">
+            <div class="player-name" id="compactUsername">Игрок: Загрузка...</div>
+            <div class="player-level" id="compactLevel">⭐ Уровень 1 · 📈 0 / 100 опыта</div>
+            <div class="player-balance" id="compactBalance">🪙 0</div>
+            <div class="vital"><div class="vital-label"><span>❤️ Здоровье</span><span id="compactHealthText">100 / 100</span></div><div class="vital-track"><div id="compactHealthBar" class="vital-fill health-fill"></div></div></div>
+            <div class="vital"><div class="vital-label"><span>⚡ Энергия</span><span id="compactEnergyText">100 / 100</span></div><div class="vital-track"><div id="compactEnergyBar" class="vital-fill energy-fill"></div></div></div>
+        </div>
+    </header>
 
     <div id="playerStats">
         <h2 id="username">Игрок: Загрузка...</h2>
@@ -302,7 +452,7 @@
     </div>
 
 
-    <div class="stat" style="margin-top: 15px;">
+    <div id="dailyBonusPanel" class="stat" style="margin-top: 15px;">
         <h2>🎁 Ежедневный бонус</h2>
         <p>Получай от 100 до 500 монет каждый день!</p>
         <button id="dailyBonusButton" onclick="claimDailyBonus()">
@@ -311,7 +461,7 @@
         <div id="dailyBonusMessage" class="shop-message"></div>
     </div>
 
-    <div class="stat" style="margin-top: 15px;">
+    <div id="transferPanel" class="stat" style="margin-top: 15px;">
         <h2>💸 Перевод монет</h2>
         <p>Отправь монеты другому игроку.</p>
 
@@ -336,6 +486,13 @@
         <div id="transferMessage" class="shop-message"></div>
     </div>
 
+
+    <div id="cityHub">
+        <button class="hub-tile" onclick="openJobs()"><span class="hub-icon">💼</span><span class="hub-copy"><strong>Работы</strong><small>Зарабатывай и развивай персонажа</small></span></button>
+        <button class="hub-tile" onclick="openCity()"><span class="hub-icon">🏙️</span><span class="hub-copy"><strong>Город</strong><small>Районы, транспорт, магазины и места</small></span></button>
+    </div>
+    <section id="inventoryScreen"><h2>🎒 Инвентарь</h2><p class="placeholder-note">Здесь появятся предметы, ресурсы и вещи персонажа.</p></section>
+    <section id="settingsScreen"><h2>⚙️ Настройки</h2><p class="placeholder-note">Здесь появятся настройки игры и аккаунта.</p></section>
 
     <button id="jobsButton" onclick="openJobs()">💼 Работы</button>
     <button id="cityButton" onclick="openCity()">🗺️ Город</button>
@@ -605,6 +762,21 @@ async function loadPlayer() {
 
         const player = await response.json();
         currentPlayer = player;
+
+        document.getElementById("compactUsername").textContent =
+            telegramUser.username ? "@" + telegramUser.username : "Игрок " + player.username;
+        document.getElementById("compactLevel").textContent =
+            "⭐ Уровень " + player.level + " · 📈 " + player.experience + " / 100 опыта";
+        document.getElementById("compactBalance").textContent =
+            "🪙 " + Number(player.balance).toLocaleString("ru-RU");
+        const healthMax = player.max_health ?? 100;
+        const energyMax = player.max_energy ?? 100;
+        document.getElementById("compactHealthText").textContent = player.health + " / " + healthMax;
+        document.getElementById("compactEnergyText").textContent = player.energy + " / " + energyMax;
+        document.getElementById("compactHealthBar").style.width =
+            Math.max(0, Math.min(100, player.health / healthMax * 100)) + "%";
+        document.getElementById("compactEnergyBar").style.width =
+            Math.max(0, Math.min(100, player.energy / energyMax * 100)) + "%";
 
         document.getElementById("username").textContent =
             "Игрок: " + player.username;
@@ -2045,10 +2217,17 @@ async function manageModerator(action) {
 }
 
 loadAdminPanel();
+switchTab("home");
 
 </script>
 
-</body>
+
+<nav class="bottom-nav" aria-label="Основная навигация">
+    <button class="nav-button active" id="navHome" onclick="switchTab('home')"><span class="nav-icon">⌂</span><span>Главная</span></button>
+    <button class="nav-button" id="navCity" onclick="switchTab('city')"><span class="nav-icon">🏙️</span><span>Город</span></button>
+    <button class="nav-button" id="navInventory" onclick="switchTab('inventory')"><span class="nav-icon">🎒</span><span>Инвентарь</span></button>
+    <button class="nav-button" id="navSettings" onclick="switchTab('settings')"><span class="nav-icon">⚙️</span><span>Настройки</span></button>
+</nav>
 
 <div id="adminPanel" class="card" style="display:none; margin-top:25px;">
     <h2>👑 Панель управления</h2>
@@ -2093,5 +2272,9 @@ loadAdminPanel();
 
     <p id="adminMessage"></p>
 </div>
+
+
+</body>
+
 
 </html>
